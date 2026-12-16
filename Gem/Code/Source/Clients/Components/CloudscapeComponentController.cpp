@@ -347,7 +347,8 @@ namespace VolumetricClouds
                     }
                 }
                 
-                if (m_prevConfiguration.m_shaderConstantData != m_configuration.m_shaderConstantData)
+                if (m_prevConfiguration.m_sunHorizonFadeDegrees != m_configuration.m_sunHorizonFadeDegrees ||
+                    m_prevConfiguration.m_shaderConstantData != m_configuration.m_shaderConstantData)
                 {
                     doUpdate = true;
                 }
