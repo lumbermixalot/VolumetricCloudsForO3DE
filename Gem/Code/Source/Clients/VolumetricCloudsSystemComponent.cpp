@@ -81,10 +81,19 @@ namespace VolumetricClouds
         auto* passSystem = AZ::RPI::PassSystemInterface::Get();
         AZ_Assert(passSystem, "Cannot get the pass system.");
 
-        // Register volumetric clouds related custom passes
-        passSystem->AddPassCreator(AZ::Name("CloudTextureComputePass"), &CloudTextureComputePass::Create);
-        passSystem->AddPassCreator(AZ::Name("CloudscapeComputePass"), &CloudscapeComputePass::Create);
-        passSystem->AddPassCreator(AZ::Name("CloudscapeRasterPass"), &CloudscapeRasterPass::Create);
+        // PassFactory has no remove API in 26.10. A second Activate (editor reload of the
+        // system component) must not assert on a creator that is already registered.
+        auto addCreator = [passSystem](const char* className, AZ::RPI::PassCreator create)
+        {
+            const AZ::Name name(className);
+            if (!passSystem->HasCreatorForClass(name))
+            {
+                passSystem->AddPassCreator(name, create);
+            }
+        };
+        addCreator("CloudTextureComputePass", &CloudTextureComputePass::Create);
+        addCreator("CloudscapeComputePass", &CloudscapeComputePass::Create);
+        addCreator("CloudscapeRasterPass", &CloudscapeRasterPass::Create);
 
         // Setup handler for load pass templates mappings
         m_loadTemplatesHandler = AZ::RPI::PassSystemInterface::OnReadyLoadTemplatesEvent::Handler([this]() { this->LoadPassTemplateMappings(); });
