@@ -6,6 +6,7 @@
 */
 
 #include <AzCore/Asset/AssetSerializer.h>
+#include <AzCore/Math/MathUtils.h>
 #include <AzCore/Serialization/SerializeContext.h>
 
 #include <Atom/RPI.Public/Scene.h>
@@ -29,6 +30,7 @@ namespace VolumetricClouds
                     ->Field("LowFreqTextureEntity", &CloudscapeComponentConfig::m_lowFreqTextureEntity)
                     ->Field("HighFreqTextureEntity", &CloudscapeComponentConfig::m_highFreqTextureEntity)
                     ->Field("SunEntity", &CloudscapeComponentConfig::m_sunEntity)
+                    ->Field("SunHorizonFadeDegrees", &CloudscapeComponentConfig::m_sunHorizonFadeDegrees)
                     ->Field("WeatherMap", &CloudscapeComponentConfig::m_weatherMap)
                     ->Field("ShaderConstantData", &CloudscapeComponentConfig::m_shaderConstantData)
                     ;
@@ -44,6 +46,10 @@ namespace VolumetricClouds
                         ->DataElement(AZ::Edit::UIHandlers::Default, &CloudscapeComponentConfig::m_highFreqTextureEntity, "High Frequency Texture Entity", "An entity that provides a, typically 32x32x32, Texture3D for sampling high frequency cloud-like data.")
                         ->DataElement(AZ::Edit::UIHandlers::Default, &CloudscapeComponentConfig::m_weatherMap, "Weather Map", "4-channels weather map data.")
                         ->DataElement(AZ::Edit::UIHandlers::Default, &CloudscapeComponentConfig::m_sunEntity, "Sun Entity", "An entity with a Directional Light Component, representing the Sun. Defines sun light direction and color.")
+                        ->DataElement(AZ::Edit::UIHandlers::Slider, &CloudscapeComponentConfig::m_sunHorizonFadeDegrees, "Sun Horizon Fade", "Degrees around the horizon over which cloud sunlight fades to zero. 0 disables the fade.")
+                            ->Attribute(AZ::Edit::Attributes::Min, 0.0f)
+                            ->Attribute(AZ::Edit::Attributes::Max, 15.0f)
+                            ->Attribute(AZ::Edit::Attributes::Suffix, " deg")
                         ->DataElement(AZ::Edit::UIHandlers::Default, &CloudscapeComponentConfig::m_shaderConstantData, "Shader Constants", "")
                         ;
                 }
@@ -384,8 +390,38 @@ namespace VolumetricClouds
                     : 1;
                 uint32_t maxMipLevels = AZStd::min(imageMipLevels, m_configuration.m_shaderConstantData.m_maxMipLevels);
                 m_configuration.m_shaderConstantData.m_clampedMipLevels = AZStd::max(1u, maxMipLevels);
-                m_cloudscapeFeatureProcessor->UpdateShaderConstantData(m_configuration.m_shaderConstantData);
+                PushShaderConstantData();
             }
+        }
+
+        void CloudscapeComponentController::UpdateEffectiveSunLightIntensity()
+        {
+            const float baseIntensity = AZ::GetMax(m_configuration.m_shaderConstantData.m_sunLightIntensity, 0.0f);
+            const float fadeDegrees = AZ::GetClamp(m_configuration.m_sunHorizonFadeDegrees, 0.0f, 45.0f);
+            if (fadeDegrees <= 0.0f)
+            {
+                m_effectiveSunLightIntensity = baseIntensity;
+                return;
+            }
+
+            const AZ::Vector3 towardsSun = m_configuration.m_shaderConstantData.m_directionTowardsTheSun.GetNormalizedSafe();
+            const float elevationSin = towardsSun.IsZero() ? 1.0f : towardsSun.GetZ();
+            const float bandSin = AZStd::sin(AZ::DegToRad(fadeDegrees));
+            const float factor = AZ::GetClamp((elevationSin + bandSin) / (2.0f * bandSin), 0.0f, 1.0f);
+            const float smoothFactor = factor * factor * (3.0f - 2.0f * factor);
+            m_effectiveSunLightIntensity = baseIntensity * smoothFactor;
+        }
+
+        void CloudscapeComponentController::PushShaderConstantData()
+        {
+            if (!m_cloudscapeFeatureProcessor)
+            {
+                return;
+            }
+            UpdateEffectiveSunLightIntensity();
+            CloudscapeShaderConstantData submitted = m_configuration.m_shaderConstantData;
+            submitted.m_sunLightIntensity = m_effectiveSunLightIntensity;
+            m_cloudscapeFeatureProcessor->UpdateShaderConstantData(submitted);
         }
 
         //////////////////////////////////////////////////////////////////
@@ -442,11 +478,10 @@ namespace VolumetricClouds
         //! AZ::TransformNotificationBus::Handler
         void CloudscapeComponentController::OnTransformChanged(const AZ::Transform& /*local*/, const AZ::Transform& worldTM)
         {
-            m_configuration.m_shaderConstantData.m_directionTowardsTheSun = -worldTM.GetBasisY();
-            if (m_cloudscapeFeatureProcessor)
-            {
-                m_cloudscapeFeatureProcessor->UpdateShaderConstantData(m_configuration.m_shaderConstantData);
-            }
+            const AZ::Vector3 towardsSun = (-worldTM.GetBasisY()).GetNormalizedSafe();
+            m_configuration.m_shaderConstantData.m_directionTowardsTheSun =
+                towardsSun.IsZero() ? AZ::Vector3::CreateAxisZ() : towardsSun;
+            PushShaderConstantData();
         }
         ////////////////////////////////////////////////////////////////////
 
@@ -454,11 +489,14 @@ namespace VolumetricClouds
         {
             AZ::Transform worldTM = AZ::Transform::CreateIdentity();
             AZ::TransformBus::EventResult(worldTM, m_configuration.m_sunEntity, &AZ::TransformBus::Events::GetWorldTM);
-            m_configuration.m_shaderConstantData.m_directionTowardsTheSun = -worldTM.GetBasisY();
+            const AZ::Vector3 towardsSun = (-worldTM.GetBasisY()).GetNormalizedSafe();
+            m_configuration.m_shaderConstantData.m_directionTowardsTheSun =
+                towardsSun.IsZero() ? AZ::Vector3::CreateAxisZ() : towardsSun;
 
             AZ::Color sunColor = AZ::Color::CreateOne();
             AZ::Render::DirectionalLightRequestBus::EventResult(sunColor, m_configuration.m_sunEntity, &AZ::Render::DirectionalLightRequests::GetColor);
             m_configuration.m_shaderConstantData.m_sunColor = sunColor.GetAsVector3();
+            UpdateEffectiveSunLightIntensity();
         }
 
         void CloudscapeComponentController::NotifySunLightDataChanged()
@@ -472,10 +510,7 @@ namespace VolumetricClouds
             }
 
             m_configuration.m_shaderConstantData.m_sunColor = newColor;
-            if (m_cloudscapeFeatureProcessor)
-            {
-                m_cloudscapeFeatureProcessor->UpdateShaderConstantData(m_configuration.m_shaderConstantData);
-            }
+            PushShaderConstantData();
         }
 
         //! RPI::ViewportContextIdNotificationBus

@@ -46,6 +46,9 @@ namespace VolumetricClouds
         // An entity that has a directional light component which will be used
         // to define the color of the sun light and direction-towards-the-sun.
         AZ::EntityId m_sunEntity;
+        //! Degrees around the horizon over which cloud sunlight fades to zero.
+        //! 0 disables the fade.
+        float m_sunHorizonFadeDegrees = 2.0f;
 
         AZ::Data::Asset<AZ::RPI::StreamingImageAsset> m_weatherMap;
 
@@ -129,6 +132,8 @@ namespace VolumetricClouds
 
         void FetchAllSunLightData();
         void NotifySunLightDataChanged();
+        void UpdateEffectiveSunLightIntensity();
+        void PushShaderConstantData();
 
         // A helper function that makes sure the shader constant data
         // make sense and are clamped within good boundaries before being sent to the
@@ -169,6 +174,8 @@ namespace VolumetricClouds
         AZ::EntityId m_entityId;
         CloudscapeComponentConfig m_configuration;
         CloudscapeComponentConfig m_prevConfiguration;
+        // Working sun intensity sent to the shader: configured intensity scaled by horizon fade.
+        float m_effectiveSunLightIntensity = 1.0f;
 
         AZ::RPI::Scene* m_scene = nullptr; //Cache a reference to the scene where @m_entityId exists.
         CloudscapeFeatureProcessor* m_cloudscapeFeatureProcessor = nullptr;
