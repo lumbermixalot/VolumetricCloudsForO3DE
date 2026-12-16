@@ -8,6 +8,7 @@
 
 #include <AzCore/Serialization/SerializeContext.h>
 
+#include <Atom/RPI.Public/FeatureProcessorFactory.h>
 #include <Atom/RPI.Public/Scene.h>
 
 #include <VolumetricClouds/VolumetricCloudsTypeIds.h>
@@ -85,6 +86,13 @@ namespace VolumetricClouds
         // Setup handler for load pass templates mappings
         m_loadTemplatesHandler = AZ::RPI::PassSystemInterface::OnReadyLoadTemplatesEvent::Handler([this]() { this->LoadPassTemplateMappings(); });
         passSystem->ConnectEvent(m_loadTemplatesHandler);
+
+        if (auto* factory = AZ::RPI::FeatureProcessorFactory::Get())
+        {
+            factory->RegisterFeatureProcessor<CloudTexturesComputeFeatureProcessor>();
+            factory->RegisterFeatureProcessor<CloudTexturesDebugViewerFeatureProcessor>();
+            factory->RegisterFeatureProcessor<CloudscapeFeatureProcessor>();
+        }
     }
 
     void VolumetricCloudsSystemComponent::LoadPassTemplateMappings()
@@ -99,6 +107,12 @@ namespace VolumetricClouds
     void VolumetricCloudsSystemComponent::Deactivate()
     {
         m_loadTemplatesHandler.Disconnect();
+        if (auto* factory = AZ::RPI::FeatureProcessorFactory::Get())
+        {
+            factory->UnregisterFeatureProcessor<CloudscapeFeatureProcessor>();
+            factory->UnregisterFeatureProcessor<CloudTexturesDebugViewerFeatureProcessor>();
+            factory->UnregisterFeatureProcessor<CloudTexturesComputeFeatureProcessor>();
+        }
     }
 
 
