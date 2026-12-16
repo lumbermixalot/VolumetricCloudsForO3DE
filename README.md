@@ -9,9 +9,11 @@ textures, a weather map, and a Directional Light acting as the Sun.
 - **Cloud Texture Asset** — provides a pre-generated 3D texture asset (recommended for shipping/Deck).
 - **Cloudscape** — enables the cloud render pass and configures the cloud layer, weather, lighting, and quality.
 
-The cloudscape assumes one active `Cloudscape` component per level. It inserts passes
-after the depth prepass, after motion vectors, and before the transparent pass, so the
-render pipeline must contain `DepthPrePass`, `MotionVectorPass`, and `TransparentPass`.
+The cloudscape assumes one active `Cloudscape` component per level; a second one stays inactive.
+It inserts passes after the depth prepass and after motion vectors. The cloud raster pass is
+placed after `CelestialCycleNightPass` when that pass exists, otherwise immediately before
+`GodRaysPass` or `TransparentPass`, so the order is night sky, clouds, god rays, then
+transparent objects. The pipeline must contain `DepthPrePass`, `MotionVectorPass`, and `TransparentPass`.
 
 ## Quick setup
 
