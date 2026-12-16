@@ -237,7 +237,8 @@ namespace VolumetricClouds
         auto viewportContext = viewportContextInterface->GetViewportContextByScene(GetParentScene());
         if (!viewportContext)
         {
-            AZ_Warning(LogName, false, "No viewport is available for the cloud scene.");
+            // Level preloading can activate the feature processor before a viewport exists;
+            // the live scene activates a fresh instance once rendering is ready.
             return;
         }
         m_viewportSize = viewportContext->GetViewportSize();
