@@ -29,6 +29,9 @@ namespace AZ::RPI
 
 namespace VolumetricClouds
 {
+    class CloudscapeComputePass;
+    class CloudscapeRasterPass;
+
     class CloudscapeFeatureProcessor final
         : public AZ::RPI::FeatureProcessor
     {

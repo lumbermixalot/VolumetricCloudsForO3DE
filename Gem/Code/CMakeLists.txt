@@ -129,6 +129,8 @@ if(PAL_TRAIT_BUILD_HOST_TOOLS)
                 Gem::Atom_Feature_Common.Public
                 Gem::AtomLyIntegration_CommonFeatures.Public
                 Gem::Atom_Utils.Static
+                AZ::AzQtComponents
+                3rdParty::Qt::Widgets
     )
 
     ly_add_target(
