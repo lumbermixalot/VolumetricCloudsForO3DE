@@ -1,7 +1,7 @@
 {
   "Source": "CloudTextureCS.azsl",
   "AddBuildArguments": {
-    "debug": true
+    "debug": false
   },
   "ProgramSettings":
   {
