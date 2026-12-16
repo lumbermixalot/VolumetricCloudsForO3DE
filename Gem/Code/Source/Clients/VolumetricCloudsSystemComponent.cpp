@@ -57,8 +57,11 @@ namespace VolumetricClouds
         required.push_back(AZ_CRC_CE("RPISystem"));
     }
 
-    void VolumetricCloudsSystemComponent::GetDependentServices([[maybe_unused]] AZ::ComponentDescriptor::DependencyArrayType& dependent)
+    void VolumetricCloudsSystemComponent::GetDependentServices(AZ::ComponentDescriptor::DependencyArrayType& dependent)
     {
+        // Optional. When CelestialCycle is enabled, activate after it so the night-sky
+        // pass already exists and the cloud raster pass can be placed after it.
+        dependent.push_back(AZ_CRC_CE("CelestialCycleSystemService"));
     }
 
     VolumetricCloudsSystemComponent::VolumetricCloudsSystemComponent()

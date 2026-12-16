@@ -186,7 +186,21 @@ namespace VolumetricClouds
         }
 
 
-        AddPassRequestToRenderPipeline(renderPipeline, "Passes/CloudscapeRasterPassRequest.azasset", "TransparentPass", true /*before*/);
+        // Night sky, then clouds, then god rays, then transparent geometry.
+        // CelestialCycle and GodRays are optional; pick the anchor that already exists.
+        const char* rasterAnchor = "TransparentPass";
+        bool rasterBeforeAnchor = true;
+        if (renderPipeline->FindFirstPass(AZ::Name("CelestialCycleNightPass")))
+        {
+            rasterAnchor = "CelestialCycleNightPass";
+            rasterBeforeAnchor = false;
+        }
+        else if (renderPipeline->FindFirstPass(AZ::Name("GodRaysPass")))
+        {
+            rasterAnchor = "GodRaysPass";
+            rasterBeforeAnchor = true;
+        }
+        AddPassRequestToRenderPipeline(renderPipeline, "Passes/CloudscapeRasterPassRequest.azasset", rasterAnchor, rasterBeforeAnchor);
         // Hold a reference to the render pass
         {
             const auto passName = AZ::Name("CloudscapeRasterPass");
