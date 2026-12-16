@@ -48,6 +48,8 @@ namespace VolumetricClouds
     void CloudscapeFeatureProcessor::Activate()
     {
         ActivateInternal();
+        // Level preload can activate this before a viewport exists. Simulate retries.
+        m_waitingForViewport = !m_cloudOutput0;
     }
 
     void CloudscapeFeatureProcessor::RemovePasses()
@@ -90,10 +92,35 @@ namespace VolumetricClouds
         m_shaderConstantData = {};
         m_hasShaderConstantData = false;
         m_viewportSize = { 0,0 };
+        m_waitingForViewport = false;
     }
 
     void CloudscapeFeatureProcessor::Simulate(const SimulatePacket&)
     {
+        if (m_waitingForViewport)
+        {
+            ActivateInternal();
+            if (m_cloudOutput0)
+            {
+                m_waitingForViewport = false;
+                // Passes were skipped while the outputs were missing. Ask the scene to
+                // rebuild pipelines that are already running so AddRenderPasses runs again.
+                if (!m_renderPipeline)
+                {
+                    if (auto* scene = GetParentScene())
+                    {
+                        for (const auto& pipeline : scene->GetRenderPipelines())
+                        {
+                            if (pipeline)
+                            {
+                                pipeline->MarkPipelinePassChanges(AZ::RPI::PipelinePassChanges::PipelineChangedByFeatureProcessor);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         if (m_cloudscapeComputePass && m_cloudscapeReprojectionPass && m_cloudscapeRenderPass
             && m_cloudscapeReprojectionPass->GetShaderResourceGroup())
         {

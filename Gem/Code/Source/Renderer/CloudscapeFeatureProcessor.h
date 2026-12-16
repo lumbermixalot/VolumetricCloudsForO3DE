@@ -114,5 +114,6 @@ namespace VolumetricClouds
         ////////////////////////////////////////////////////
 
         AzFramework::WindowSize m_viewportSize{0,0};
+        bool m_waitingForViewport = false;
     };
 } // namespace VolumetricClouds
