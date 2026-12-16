@@ -544,16 +544,20 @@ namespace VolumetricClouds
         {
             if (m_resizePending && m_scene)
             {
-                m_resizePending = false;
                 if (m_cloudscapeFeatureProcessor)
                 {
                     m_scene->DisableFeatureProcessor<CloudscapeFeatureProcessor>();
                     m_cloudscapeFeatureProcessor = nullptr;
-                    // Let Atom remove the old passes before recreating them next tick.
-                    m_resizePending = true;
+                    // Stay pending. Atom removes the queued passes before the next tick recreates them.
                     return;
                 }
+
                 EnableFeatureProcessor();
+                if (!m_cloudscapeFeatureProcessor)
+                {
+                    return;
+                }
+                m_resizePending = false;
                 SubmitShaderConstantData();
             }
             if (m_weatherUpdatePending)
