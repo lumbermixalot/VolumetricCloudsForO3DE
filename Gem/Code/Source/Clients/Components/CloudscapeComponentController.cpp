@@ -471,6 +471,23 @@ namespace VolumetricClouds
             const bool isReload = true;
             OnAssetStateChanged(asset, isReload);
         }
+
+        void CloudscapeComponentController::OnAssetError(AZ::Data::Asset<AZ::Data::AssetData> asset)
+        {
+            if (m_configuration.m_weatherMap.GetId() != asset.GetId())
+            {
+                return;
+            }
+
+            AZ_Error(LogName, false, "Weather map failed to load: %s", asset.GetHint().c_str());
+            m_weatherUpdatePending = false;
+            if (m_configuration.m_shaderConstantData.m_weatherMap)
+            {
+                m_configuration.m_shaderConstantData.m_weatherMap.reset();
+                // A null weather map disables the cloud passes and resets history.
+                SubmitShaderConstantData();
+            }
+        }
         //! Data::AssetBus END
         ////////////////////////////////////////////////////////////////////////
 

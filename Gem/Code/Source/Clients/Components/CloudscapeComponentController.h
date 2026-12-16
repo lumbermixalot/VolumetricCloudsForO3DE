@@ -149,6 +149,7 @@ namespace VolumetricClouds
         //! Data::AssetBus
         void OnAssetReady(AZ::Data::Asset<AZ::Data::AssetData> asset) override;
         void OnAssetReloaded(AZ::Data::Asset<AZ::Data::AssetData> asset) override;
+        void OnAssetError(AZ::Data::Asset<AZ::Data::AssetData> asset) override;
         //! Common functionality of AssetBus events.
         void OnAssetStateChanged(AZ::Data::Asset<AZ::Data::AssetData> asset, bool isReload);
 
