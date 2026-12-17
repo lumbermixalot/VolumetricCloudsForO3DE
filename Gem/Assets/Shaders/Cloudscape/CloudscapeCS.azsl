@@ -205,8 +205,14 @@ ShaderResourceGroup PassSrg : SRG_PerPass
 
     float3 GetAmbientLightColor(float heightFraction)
     {
-        const float4 ambientColorAndIntensity = m_ambientLightColorAndIntensity * m_sunColorAndIntensity;
-        const float3 ambientColor = ambientColorAndIntensity.rgb * ambientColorAndIntensity.a;
+        // Keep ambient fill present at night when direct sunlight fades to zero,
+        // so clouds never disappear into the dark sky. Daytime brightness is unchanged.
+        const float ambientSunScale = max(m_sunColorAndIntensity.a, 1.0);
+        const float3 ambientColor =
+            m_ambientLightColorAndIntensity.rgb *
+            m_ambientLightColorAndIntensity.a *
+            m_sunColorAndIntensity.rgb *
+            ambientSunScale;
         return lerp(ambientColor, ambientColor * 10.0, saturate(heightFraction));
     }
 
