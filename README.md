@@ -44,7 +44,10 @@ so coverage, height, and density values are not gamma-decoded.
 - Wind advection uses an accumulated, pause- and time-scale-aware displacement supplied by the CPU
   instead of raw scene time. Public `VolumetricCloudsRequestBus` methods expose the simulation clock
   (`GetCloudSimulationTimeSeconds`, `GetCloudTimeScale`, `SetCloudTimeScale`, `IsCloudPaused`,
-  `SetCloudPaused`) so a weather adapter can mirror the authoritative simulation clock.
+  `SetCloudPaused`, `SetCloudSimulationTimeSeconds`) so a weather adapter can mirror the
+  authoritative simulation clock. `SetCloudSimulationTimeSeconds` re-derives wind displacement
+  from the current wind vector and is intended for first link or clock discontinuities, not
+  per-frame updates.
 - The weather map is finite by default and can use the `Weather Map Edge Fade` setting to fade
   coverage and density to zero at its borders. Set it to `0` for seamless tiling maps.
 - Noise generation uses ordered per-mip compute passes so each mip is filtered from the previous level.
