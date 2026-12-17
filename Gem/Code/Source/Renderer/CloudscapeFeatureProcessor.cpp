@@ -161,9 +161,24 @@ namespace VolumetricClouds
     {
         // Only attach to the main viewport pipeline. Preview/compute pipelines do
         // not have the required depth/motion-vector/transparent passes.
-        if (m_renderPipeline || !m_cloudOutput0 || !m_cloudOutput1)
+        if (!m_cloudOutput0 || !m_cloudOutput1)
         {
             return;
+        }
+        if (m_renderPipeline && m_renderPipeline != renderPipeline)
+        {
+            return;
+        }
+        // The pipeline recreates its pass tree on rebuild and drops feature
+        // processor passes, so callers invoke AddRenderPasses again. Refresh
+        // the pass pointers instead of keeping stale passes from the old tree.
+        const bool rebuild = (m_renderPipeline == renderPipeline);
+        if (rebuild)
+        {
+            m_cloudscapeComputePass = nullptr;
+            m_cloudscapeReprojectionPass = nullptr;
+            m_cloudscapeRenderPass = nullptr;
+            m_resetHistory = true;
         }
         for (const char* anchor : { "DepthPrePass", "MotionVectorPass", "TransparentPass" })
         {
@@ -173,8 +188,11 @@ namespace VolumetricClouds
                 return;
             }
         }
-        m_renderPipeline = renderPipeline;
-        m_frameCounter = 0;
+        if (!rebuild)
+        {
+            m_renderPipeline = renderPipeline;
+            m_frameCounter = 0;
+        }
         // Get the pass requests to create passes from the asset
         AddPassRequestToRenderPipeline(renderPipeline, "Passes/CloudscapeComputePassRequest.azasset", "DepthPrePass", false /*before*/);
         // Hold a reference to the compute pass
