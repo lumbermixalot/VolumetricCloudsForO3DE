@@ -8,6 +8,7 @@
 #include <AzCore/Asset/AssetSerializer.h>
 #include <AzCore/Serialization/SerializeContext.h>
 
+#include <Atom/RPI.Public/RPISystemInterface.h>
 #include <Atom/RPI.Public/Scene.h>
 #include <Atom/RPI.Public/RPIUtils.h>
 
@@ -186,6 +187,10 @@ namespace VolumetricClouds
             if (m_debugViewerFeatureProcessor)
             {
                 return m_debugViewerFeatureProcessor;
+            }
+            if (!AZ::RPI::RPISystemInterface::Get())
+            {
+                return nullptr;
             }
 
             auto scenePtr = AZ::RPI::Scene::GetSceneForEntityId(m_entityId);

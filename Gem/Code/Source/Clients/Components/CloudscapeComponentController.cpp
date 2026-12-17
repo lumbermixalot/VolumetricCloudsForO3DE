@@ -9,6 +9,7 @@
 #include <AzCore/Math/MathUtils.h>
 #include <AzCore/Serialization/SerializeContext.h>
 
+#include <Atom/RPI.Public/RPISystemInterface.h>
 #include <Atom/RPI.Public/Scene.h>
 #include <Atom/RPI.Public/RPIUtils.h>
 #include <Atom/RPI.Public/View.h>
@@ -365,6 +366,10 @@ namespace VolumetricClouds
 
         void CloudscapeComponentController::EnableFeatureProcessor()
         {
+            if (!AZ::RPI::RPISystemInterface::Get())
+            {
+                return;
+            }
             if (m_scene)
             {
                 m_cloudscapeFeatureProcessor = m_scene->GetFeatureProcessor<CloudscapeFeatureProcessor>();

@@ -9,6 +9,7 @@
 #include <AzCore/Serialization/SerializeContext.h>
 #include <AzCore/Component/TickBus.h>
 
+#include <Atom/RPI.Public/RPISystemInterface.h>
 #include <Atom/RPI.Public/Scene.h>
 #include <Atom/RPI.Public/RPIUtils.h>
 
@@ -209,6 +210,10 @@ namespace VolumetricClouds
         {
             return m_computeFeatureProcessor;
         }
+        if (!AZ::RPI::RPISystemInterface::Get())
+        {
+            return nullptr;
+        }
     
         auto scenePtr = AZ::RPI::Scene::GetSceneForEntityId(m_entityId);
         if (scenePtr)
@@ -228,6 +233,10 @@ namespace VolumetricClouds
         if (m_debugViewerFeatureProcessor)
         {
             return m_debugViewerFeatureProcessor;
+        }
+        if (!AZ::RPI::RPISystemInterface::Get())
+        {
+            return nullptr;
         }
     
         auto scenePtr = AZ::RPI::Scene::GetSceneForEntityId(m_entityId);
