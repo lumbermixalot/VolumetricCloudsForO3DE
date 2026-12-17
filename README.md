@@ -37,7 +37,8 @@ so coverage, height, and density values are not gamma-decoded.
 
 - Cloud buffers and temporal history are stored in `R16G16B16A16_FLOAT`.
 - The compute shader ray-marches 1 of 16 pixels per frame (4×4 temporal pattern) and
-  reprojects history for the remaining pixels. Camera cuts and texture/weather changes reset history.
+  reprojects history for the remaining pixels. Camera cuts and texture/weather changes reset history;
+  continuous sunlight intensity changes during the horizon fade do not.
 - Noise generation uses ordered per-mip compute passes so each mip is filtered from the previous level.
 - The cloud compute pass is disabled automatically until all required textures are ready.
 
