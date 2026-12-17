@@ -127,6 +127,11 @@ namespace VolumetricClouds
                     ->Event("SetWindVelocity", &VolumetricCloudsRequestBus::Events::SetWindVelocity)
                     ->Event("GetCloudTopShiftKm", &VolumetricCloudsRequestBus::Events::GetCloudTopShiftKm)
                     ->Event("SetCloudTopShiftKm", &VolumetricCloudsRequestBus::Events::SetCloudTopShiftKm)
+                    ->Event("GetCloudSimulationTimeSeconds", &VolumetricCloudsRequestBus::Events::GetCloudSimulationTimeSeconds)
+                    ->Event("GetCloudTimeScale", &VolumetricCloudsRequestBus::Events::GetCloudTimeScale)
+                    ->Event("SetCloudTimeScale", &VolumetricCloudsRequestBus::Events::SetCloudTimeScale)
+                    ->Event("IsCloudPaused", &VolumetricCloudsRequestBus::Events::IsCloudPaused)
+                    ->Event("SetCloudPaused", &VolumetricCloudsRequestBus::Events::SetCloudPaused)
                     // Cloud Material Properties
                     ->Event("GetCloudMaterialProperties", &VolumetricCloudsRequestBus::Events::GetCloudMaterialProperties)
                     ->Event("SetCloudMaterialProperties", &VolumetricCloudsRequestBus::Events::SetCloudMaterialProperties)
@@ -166,6 +171,10 @@ namespace VolumetricClouds
             AZ::TickBus::Handler::BusConnect();
             VolumetricCloudsRequestBus::Handler::BusConnect();
 
+            m_cloudSimulationTimeSeconds = 0.0;
+            m_windOffsetKm = AZ::Vector3::CreateZero();
+            m_cloudTimeScale = 1.0f;
+            m_cloudPaused = false;
             m_entityId = entityId;
             m_scene = AZ::RPI::Scene::GetSceneForEntityId(m_entityId);
 
@@ -246,6 +255,10 @@ namespace VolumetricClouds
             m_configuration.m_shaderConstantData.m_highFrequencyNoiseTexture.reset();
             m_configuration.m_shaderConstantData.m_weatherMap.reset();
             m_prevConfiguration = m_configuration;
+            m_cloudSimulationTimeSeconds = 0.0;
+            m_windOffsetKm = AZ::Vector3::CreateZero();
+            m_cloudTimeScale = 1.0f;
+            m_cloudPaused = false;
             m_isActive = false;
         }
 
@@ -427,6 +440,7 @@ namespace VolumetricClouds
             UpdateEffectiveSunLightIntensity();
             CloudscapeShaderConstantData submitted = m_configuration.m_shaderConstantData;
             submitted.m_sunLightIntensity = m_effectiveSunLightIntensity;
+            submitted.m_windOffsetKm = m_windOffsetKm;
             m_cloudscapeFeatureProcessor->UpdateShaderConstantData(submitted);
         }
 
@@ -545,7 +559,7 @@ namespace VolumetricClouds
             }
         }
 
-        void CloudscapeComponentController::OnTick(float, AZ::ScriptTimePoint)
+        void CloudscapeComponentController::OnTick(float deltaTime, AZ::ScriptTimePoint)
         {
             if (m_resizePending && m_scene)
             {
@@ -573,6 +587,22 @@ namespace VolumetricClouds
                     m_configuration.m_shaderConstantData.m_weatherMap =
                         AZ::RPI::StreamingImage::FindOrCreate(m_configuration.m_weatherMap);
                     SubmitShaderConstantData();
+                }
+            }
+
+            if (!m_cloudPaused && deltaTime > 0.0f && m_cloudTimeScale > 0.0f)
+            {
+                const double scaledDelta = static_cast<double>(deltaTime) * static_cast<double>(m_cloudTimeScale);
+                m_cloudSimulationTimeSeconds += scaledDelta;
+
+                const CloudscapeShaderConstantData& data = m_configuration.m_shaderConstantData;
+                const AZ::Vector3 windDirection = data.m_windDirection.GetNormalizedSafe();
+                const float windSpeed = AZ::GetMax(data.m_windSpeedKmPerSec, 0.0f);
+                if (windSpeed > 0.0f)
+                {
+                    const AZ::Vector3 advectionDirection = windDirection + AZ::Vector3(0.0f, 0.0f, 0.1f);
+                    m_windOffsetKm += advectionDirection * (windSpeed * static_cast<float>(scaledDelta));
+                    PushShaderConstantData();
                 }
             }
         }
@@ -743,6 +773,31 @@ namespace VolumetricClouds
         {
             m_configuration.m_shaderConstantData.m_cloudTopOffsetKm = topShiftKm;
             SubmitShaderConstantData();
+        }
+
+        double CloudscapeComponentController::GetCloudSimulationTimeSeconds()
+        {
+            return m_cloudSimulationTimeSeconds;
+        }
+
+        float CloudscapeComponentController::GetCloudTimeScale()
+        {
+            return m_cloudTimeScale;
+        }
+
+        void CloudscapeComponentController::SetCloudTimeScale(float timeScale)
+        {
+            m_cloudTimeScale = AZ::GetMax(timeScale, 0.0f);
+        }
+
+        bool CloudscapeComponentController::IsCloudPaused()
+        {
+            return m_cloudPaused;
+        }
+
+        void CloudscapeComponentController::SetCloudPaused(bool paused)
+        {
+            m_cloudPaused = paused;
         }
 
         const CloudMaterialProperties& CloudscapeComponentController::GetCloudMaterialProperties()

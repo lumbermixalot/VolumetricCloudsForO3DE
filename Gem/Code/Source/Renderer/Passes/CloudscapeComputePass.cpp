@@ -122,7 +122,6 @@ namespace VolumetricClouds
     void CloudscapeComputePass::CompileResources(const AZ::RHI::FrameGraphCompileContext& context)
     {
        AZ_Assert(m_shaderResourceGroup != nullptr, "CloudscapeComputePass %s has a null shader resource group when calling Compile.", GetPathName().GetCStr());
-
        m_shaderResourceGroup->SetConstant(m_pixelIndex4x4Index, m_pixelIndex4x4);
 
        if (m_srgNeedsUpdate && m_shaderConstantData)
@@ -174,9 +173,12 @@ namespace VolumetricClouds
            windDirection = AZ::IsClose(windDirectionLength, 0.0f, 0.01f)
                ? AZ::Vector3::CreateZero()
                : (windDirection / windDirectionLength);
-           m_shaderResourceGroup->SetConstant(m_windSpeedKmPerSecIndex, m_shaderConstantData->m_windSpeedKmPerSec);
            m_shaderResourceGroup->SetConstant(m_windDirectionIndex, windDirection);
            m_shaderResourceGroup->SetConstant(m_cloudTopOffsetKmIndex, m_shaderConstantData->m_cloudTopOffsetKm);
+           m_shaderResourceGroup->SetConstant(m_windOffsetKmIndex, m_shaderConstantData->m_windOffsetKm);
+           m_shaderResourceGroup->SetConstant(m_weatherMapEdgeFadeIndex, m_shaderConstantData->m_weatherMapEdgeFade);
+           m_shaderResourceGroup->SetConstant(m_cloudViewDistanceFadeStartKmIndex, m_shaderConstantData->m_cloudViewDistanceFadeStartKm);
+           m_shaderResourceGroup->SetConstant(m_cloudViewDistanceFadeEndKmIndex, m_shaderConstantData->m_cloudViewDistanceFadeEndKm);
 
            m_shaderResourceGroup->SetImage(m_lowFreqNoiseTextureImageIndex, m_shaderConstantData->m_lowFrequencyNoiseTexture);
            m_shaderResourceGroup->SetImage(m_highFreqNoiseTextureImageIndex, m_shaderConstantData->m_highFrequencyNoiseTexture);

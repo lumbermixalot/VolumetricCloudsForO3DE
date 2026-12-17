@@ -20,6 +20,13 @@ ShaderResourceGroup PassSrg : SRG_PerPass
     uint m_pixelIndex4x4;
     uint m_historyValid;
 
+    // Cloud slab geometry used to pick a representative depth for reprojection.
+    float m_planetRadiusKm;
+    float m_cloudSlabDistanceAboveSeaLevelKm;
+    float m_cloudSlabThicknessKm;
+    // Wind/top-shift displacement between this frame and the previous frame (km).
+    float3 m_cloudDisplacementDeltaKm;
+
     // We write to only one of these two textures every other frame.
     RWTexture2D<float4> m_cloudscapeTexture[2];
     
@@ -45,17 +52,56 @@ ShaderResourceGroup PassSrg : SRG_PerPass
         return min((pixelLoc / 4) * 4 + GetPixelBlockXY(), screenDims - 1);
     }
 
+    bool ProjectPreviousWorldPositionKm(float3 worldPosKm, uint2 screenDims, out float2 previousPixel)
+    {
+        // Cloud positions are in the planet-shifted km frame; ViewSrg matrices use
+        // world meters with ground at z=0.
+        const float3 previousWorldMeters =
+            (worldPosKm - float3(0.0, 0.0, PassSrg::m_planetRadiusKm)) * 1000.0;
+        const float4 previousClip =
+            mul(ViewSrg::m_viewProjectionPrevMatrix, float4(previousWorldMeters, 1.0));
+        previousPixel = 0;
+        if (previousClip.w <= 0.000001)
+        {
+            return false;
+        }
+        const float2 previousUv = previousClip.xy / previousClip.w * float2(0.5, -0.5) + 0.5;
+        previousPixel = previousUv * float2(screenDims) - 0.5;
+        return all(previousPixel >= 0) && all(previousPixel <= float2(screenDims - 1));
+    }
+
     bool GetPreviousPixel(uint2 pixelLoc, uint2 screenDims, out float2 previousPixel)
     {
         const float2 uv = (float2(pixelLoc) + 0.5) / float2(screenDims);
-        // Clouds are distant sky, so geometry depth must not distort their
-        // history at silhouettes. Transform a direction (w=0), never a point
-        // reconstructed at reverse-depth zero, which may be at infinity.
         const float4 positionVS = mul(ViewSrg::m_projectionMatrixInverse,
             float4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.5, 1.0));
-        const float3 directionWS = mul(ViewSrg::m_viewMatrixInverse,
-            float4(positionVS.xyz / positionVS.w, 0.0)).xyz;
-        const float4 previousClip = mul(ViewSrg::m_viewProjectionPrevMatrix, float4(directionWS, 0.0));
+        const float3 rayDirection = normalize(mul(ViewSrg::m_viewMatrixInverse,
+            float4(positionVS.xyz / positionVS.w, 0.0)).xyz);
+
+        // Use a representative cloud-slab point (mid-slab sphere intersection)
+        // so reprojection accounts for camera translation/rotation and wind or
+        // top-shift motion between frames.
+        float3 cameraPositionKm = ViewSrg::m_worldPosition * 0.001;
+        cameraPositionKm.z += PassSrg::m_planetRadiusKm;
+        const float midSlabRadiusKm = PassSrg::m_planetRadiusKm
+            + PassSrg::m_cloudSlabDistanceAboveSeaLevelKm
+            + PassSrg::m_cloudSlabThicknessKm * 0.5;
+        const float hitDistanceKm = RaySphereClosestHitWS(
+            float3(0.0, 0.0, 0.0), midSlabRadiusKm, cameraPositionKm, rayDirection);
+        if (hitDistanceKm > 0.0)
+        {
+            const float3 worldPosKm = cameraPositionKm + rayDirection * hitDistanceKm;
+            if (worldPosKm.z >= PassSrg::m_planetRadiusKm)
+            {
+                const float3 previousWorldPosKm = worldPosKm + PassSrg::m_cloudDisplacementDeltaKm;
+                return ProjectPreviousWorldPositionKm(previousWorldPosKm, screenDims, previousPixel);
+            }
+        }
+
+        // No cloud slab intersection: fall back to the previous rotation-only
+        // sky-direction reprojection.
+        const float4 previousClip =
+            mul(ViewSrg::m_viewProjectionPrevMatrix, float4(rayDirection, 0.0));
         previousPixel = 0;
         if (previousClip.w <= 0.000001)
         {

@@ -95,6 +95,8 @@ namespace VolumetricClouds
         uint32_t m_frameCounter = 0;
         bool m_resetHistory = true;
         AZ::Matrix4x4 m_previousCamera = AZ::Matrix4x4::CreateIdentity();
+        AZ::Vector3 m_previousCloudDisplacementKm = AZ::Vector3::CreateZero();
+        AZ::Vector3 m_cloudDisplacementDeltaKm = AZ::Vector3::CreateZero();
 
         // The passes managed by this feature processor.
         AZ::RPI::Ptr<CloudscapeComputePass> m_cloudscapeComputePass = nullptr;
@@ -104,6 +106,10 @@ namespace VolumetricClouds
         // Shader constants for m_cloudscapeReprojectionPass
         AZ::RHI::ShaderInputNameIndex m_pixelIndex4x4Index = "m_pixelIndex4x4";
         AZ::RHI::ShaderInputNameIndex m_historyValidIndex = "m_historyValid";
+        AZ::RHI::ShaderInputNameIndex m_planetRadiusKmIndex = "m_planetRadiusKm";
+        AZ::RHI::ShaderInputNameIndex m_cloudSlabDistanceAboveSeaLevelKmIndex = "m_cloudSlabDistanceAboveSeaLevelKm";
+        AZ::RHI::ShaderInputNameIndex m_cloudSlabThicknessKmIndex = "m_cloudSlabThicknessKm";
+        AZ::RHI::ShaderInputNameIndex m_cloudDisplacementDeltaKmIndex = "m_cloudDisplacementDeltaKm";
 
         CloudscapeShaderConstantData m_shaderConstantData;
         bool m_hasShaderConstantData = false;

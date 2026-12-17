@@ -42,6 +42,9 @@ namespace VolumetricClouds
                 ->Field("WindSpeedKmPerSec", &CloudscapeShaderConstantData::m_windSpeedKmPerSec)
                 ->Field("WindDirection", &CloudscapeShaderConstantData::m_windDirection)
                 ->Field("CloudTopOffsetKm", &CloudscapeShaderConstantData::m_cloudTopOffsetKm)
+                ->Field("WeatherMapEdgeFade", &CloudscapeShaderConstantData::m_weatherMapEdgeFade)
+                ->Field("CloudViewDistanceFadeStartKm", &CloudscapeShaderConstantData::m_cloudViewDistanceFadeStartKm)
+                ->Field("CloudViewDistanceFadeEndKm", &CloudscapeShaderConstantData::m_cloudViewDistanceFadeEndKm)
                 ->Field("CloudMaterialProperties", &CloudscapeShaderConstantData::m_cloudMaterialProperties)
                 ;
 
@@ -107,6 +110,17 @@ namespace VolumetricClouds
                             ->Attribute(AZ::Edit::Attributes::Suffix, " Km")
                             ->Attribute(AZ::Edit::Attributes::Min, -5.0)
                             ->Attribute(AZ::Edit::Attributes::Max, 5.0)
+                        ->DataElement(AZ::Edit::UIHandlers::Slider, &CloudscapeShaderConstantData::m_weatherMapEdgeFade, "Weather Map Edge Fade", "Normalized border fraction of the weather map over which coverage and density fade to zero. 0 disables the fade for seamless maps.")
+                            ->Attribute(AZ::Edit::Attributes::Min, 0.0)
+                            ->Attribute(AZ::Edit::Attributes::Max, 0.5)
+                        ->DataElement(AZ::Edit::UIHandlers::Slider, &CloudscapeShaderConstantData::m_cloudViewDistanceFadeStartKm, "Cloud View Distance Fade Start", "Distance from the camera to the cloud slab inner sphere where cloud opacity starts fading to zero.")
+                            ->Attribute(AZ::Edit::Attributes::Suffix, " Km")
+                            ->Attribute(AZ::Edit::Attributes::Min, 0.0)
+                            ->Attribute(AZ::Edit::Attributes::Max, 500.0)
+                        ->DataElement(AZ::Edit::UIHandlers::Slider, &CloudscapeShaderConstantData::m_cloudViewDistanceFadeEndKm, "Cloud View Distance Fade End", "Distance from the camera to the cloud slab inner sphere where cloud opacity reaches zero.")
+                            ->Attribute(AZ::Edit::Attributes::Suffix, " Km")
+                            ->Attribute(AZ::Edit::Attributes::Min, 0.0)
+                            ->Attribute(AZ::Edit::Attributes::Max, 500.0)
                     ->EndGroup()
                     ->DataElement(AZ::Edit::UIHandlers::Default, &CloudscapeShaderConstantData::m_cloudMaterialProperties, "Cloud Material Properties", "")
                     ;
@@ -133,6 +147,9 @@ namespace VolumetricClouds
                AZ::IsClose(m_windSpeedKmPerSec, rhs.m_windSpeedKmPerSec) &&
                m_windDirection.IsClose(rhs.m_windDirection) &&
                AZ::IsClose(m_cloudTopOffsetKm, rhs.m_cloudTopOffsetKm) &&
+               AZ::IsClose(m_weatherMapEdgeFade, rhs.m_weatherMapEdgeFade) &&
+               AZ::IsClose(m_cloudViewDistanceFadeStartKm, rhs.m_cloudViewDistanceFadeStartKm) &&
+               AZ::IsClose(m_cloudViewDistanceFadeEndKm, rhs.m_cloudViewDistanceFadeEndKm) &&
                (m_cloudMaterialProperties == rhs.m_cloudMaterialProperties)
                ;
     }
@@ -140,6 +157,21 @@ namespace VolumetricClouds
     bool CloudscapeShaderConstantData::operator!=(const CloudscapeShaderConstantData& rhs) const
     {
         return !(*this == rhs);
+    }
+
+    bool CloudscapeShaderConstantData::RequiresHistoryReset(const CloudscapeShaderConstantData& rhs) const
+    {
+        // Only placement/shape structural changes invalidate cloud temporal history.
+        // Coverage, density, wind, top shift, view/edge fades, lighting and material
+        // properties are continuous and must converge through reprojection.
+        return !AZ::IsClose(m_uvwScale, rhs.m_uvwScale, 0.00001f) ||
+               (m_maxMipLevels != rhs.m_maxMipLevels) ||
+               (m_minRayMarchingSteps != rhs.m_minRayMarchingSteps) ||
+               (m_maxRayMarchingSteps != rhs.m_maxRayMarchingSteps) ||
+               (m_planetRadiusKm != rhs.m_planetRadiusKm) ||
+               !AZ::IsClose(m_cloudSlabDistanceAboveSeaLevelKm, rhs.m_cloudSlabDistanceAboveSeaLevelKm) ||
+               !AZ::IsClose(m_cloudSlabThicknessKm, rhs.m_cloudSlabThicknessKm) ||
+               !AZ::IsClose(m_weatherMapSizeKm, rhs.m_weatherMapSizeKm);
     }
 
 } // namespace VolumetricClouds

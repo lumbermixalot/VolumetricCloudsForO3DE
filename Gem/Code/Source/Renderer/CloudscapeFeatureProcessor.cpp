@@ -91,6 +91,11 @@ namespace VolumetricClouds
         m_cloudOutput1.reset();
         m_shaderConstantData = {};
         m_hasShaderConstantData = false;
+        m_frameCounter = 0;
+        m_resetHistory = true;
+        m_previousCamera = AZ::Matrix4x4::CreateIdentity();
+        m_previousCloudDisplacementKm = AZ::Vector3::CreateZero();
+        m_cloudDisplacementDeltaKm = AZ::Vector3::CreateZero();
         m_viewportSize = { 0,0 };
         m_waitingForViewport = false;
     }
@@ -137,9 +142,21 @@ namespace VolumetricClouds
             }
             m_cloudscapeComputePass->UpdateFrameCounter(m_frameCounter);
 
+            // Reproject at a representative cloud-slab depth and account for
+            // wind/top-shift displacement between frames.
+            const AZ::Vector3 windDirection = m_shaderConstantData.m_windDirection.GetNormalizedSafe();
+            const AZ::Vector3 cloudDisplacementKm = m_shaderConstantData.m_windOffsetKm
+                + windDirection * (m_shaderConstantData.m_cloudTopOffsetKm * 0.5f);
+            m_cloudDisplacementDeltaKm = cloudDisplacementKm - m_previousCloudDisplacementKm;
+            m_previousCloudDisplacementKm = cloudDisplacementKm;
+
             const auto& passSrg = m_cloudscapeReprojectionPass->GetShaderResourceGroup();
             const uint32_t pixelIndex4x4 = m_frameCounter % 16;
             passSrg->SetConstant(m_pixelIndex4x4Index, pixelIndex4x4);
+            passSrg->SetConstant(m_planetRadiusKmIndex, m_shaderConstantData.m_planetRadiusKm);
+            passSrg->SetConstant(m_cloudSlabDistanceAboveSeaLevelKmIndex, m_shaderConstantData.m_cloudSlabDistanceAboveSeaLevelKm);
+            passSrg->SetConstant(m_cloudSlabThicknessKmIndex, m_shaderConstantData.m_cloudSlabThicknessKm);
+            passSrg->SetConstant(m_cloudDisplacementDeltaKmIndex, m_cloudDisplacementDeltaKm);
             if (auto view = m_renderPipeline->GetDefaultView())
             {
                 const auto camera = view->GetViewToWorldMatrix();
@@ -270,14 +287,16 @@ namespace VolumetricClouds
     //! Functions called by CloudscapeComponentController START
     void CloudscapeFeatureProcessor::UpdateShaderConstantData(const CloudscapeShaderConstantData& shaderData)
     {
-        // Sun intensity changes continuously during the sun horizon fade. It affects
-        // shading only, not cloud placement, so exclude it from the history reset check.
-        CloudscapeShaderConstantData previous = m_shaderConstantData;
-        previous.m_sunLightIntensity = shaderData.m_sunLightIntensity;
-        m_resetHistory = m_resetHistory || !m_hasShaderConstantData || previous != shaderData
-            || m_shaderConstantData.m_lowFrequencyNoiseTexture != shaderData.m_lowFrequencyNoiseTexture
-            || m_shaderConstantData.m_highFrequencyNoiseTexture != shaderData.m_highFrequencyNoiseTexture
-            || m_shaderConstantData.m_weatherMap != shaderData.m_weatherMap;
+        // Continuous weather/lighting inputs must not pop temporal history. Only
+        // structural changes (mapping, geometry, quality, or texture swaps)
+        // invalidate history; everything else converges through reprojection.
+        const bool firstData = !m_hasShaderConstantData;
+        const bool texturesChanged =
+            m_shaderConstantData.m_lowFrequencyNoiseTexture != shaderData.m_lowFrequencyNoiseTexture ||
+            m_shaderConstantData.m_highFrequencyNoiseTexture != shaderData.m_highFrequencyNoiseTexture ||
+            m_shaderConstantData.m_weatherMap != shaderData.m_weatherMap;
+        m_resetHistory = m_resetHistory || firstData || texturesChanged
+            || m_shaderConstantData.RequiresHistoryReset(shaderData);
         m_shaderConstantData = shaderData;
         m_hasShaderConstantData = true;
         if (m_cloudscapeComputePass)

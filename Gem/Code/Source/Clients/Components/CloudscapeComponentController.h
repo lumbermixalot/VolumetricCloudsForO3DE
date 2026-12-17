@@ -115,6 +115,11 @@ namespace VolumetricClouds
         void SetWindVelocity(const AZ::Vector3& velocity) override;
         float GetCloudTopShiftKm() override;
         void SetCloudTopShiftKm(float topShiftKm) override;
+        double GetCloudSimulationTimeSeconds() override;
+        float GetCloudTimeScale() override;
+        void SetCloudTimeScale(float timeScale) override;
+        bool IsCloudPaused() override;
+        void SetCloudPaused(bool paused) override;
         // Cloud Material Properties
         const CloudMaterialProperties& GetCloudMaterialProperties() override;
         void SetCloudMaterialProperties(const CloudMaterialProperties& cmp) override;
@@ -177,6 +182,11 @@ namespace VolumetricClouds
         CloudscapeComponentConfig m_prevConfiguration;
         // Working sun intensity sent to the shader: configured intensity scaled by horizon fade.
         float m_effectiveSunLightIntensity = 1.0f;
+        // Accumulated renderer simulation clock and wind displacement.
+        double m_cloudSimulationTimeSeconds = 0.0;
+        AZ::Vector3 m_windOffsetKm = AZ::Vector3::CreateZero();
+        float m_cloudTimeScale = 1.0f;
+        bool m_cloudPaused = false;
 
         AZ::RPI::Scene* m_scene = nullptr; //Cache a reference to the scene where @m_entityId exists.
         CloudscapeFeatureProcessor* m_cloudscapeFeatureProcessor = nullptr;

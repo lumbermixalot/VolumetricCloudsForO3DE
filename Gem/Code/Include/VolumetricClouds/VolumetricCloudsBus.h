@@ -59,6 +59,14 @@ namespace VolumetricClouds
         virtual void SetWindVelocity(const AZ::Vector3& velocity) = 0;
         virtual float GetCloudTopShiftKm() = 0;
         virtual void SetCloudTopShiftKm(float topShiftKm) = 0;
+        // Cloud rendering simulation time controls. The renderer owns an
+        // accumulated clock/wind offset; an external adapter can mirror the
+        // authoritative simulation clock through these setters.
+        virtual double GetCloudSimulationTimeSeconds() = 0;
+        virtual float GetCloudTimeScale() = 0;
+        virtual void SetCloudTimeScale(float timeScale) = 0;
+        virtual bool IsCloudPaused() = 0;
+        virtual void SetCloudPaused(bool paused) = 0;
         // Cloud Material Properties 
         virtual const CloudMaterialProperties& GetCloudMaterialProperties() = 0;
         virtual void SetCloudMaterialProperties(const CloudMaterialProperties& cmp) = 0;

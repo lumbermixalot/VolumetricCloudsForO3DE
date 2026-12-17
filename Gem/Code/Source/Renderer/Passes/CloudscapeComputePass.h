@@ -91,9 +91,12 @@ namespace VolumetricClouds
         AZ::RHI::ShaderInputNameIndex m_weatherMapSizeKmIndex = "m_weatherMapSizeKm";
         AZ::RHI::ShaderInputNameIndex m_globalCloudCoverageIndex = "m_globalCloudCoverage";
         AZ::RHI::ShaderInputNameIndex m_globalCloudDensityIndex = "m_globalCloudDensity";
-        AZ::RHI::ShaderInputNameIndex m_windSpeedKmPerSecIndex = "m_windSpeedKmPerSec";
         AZ::RHI::ShaderInputNameIndex m_windDirectionIndex = "m_windDirection";
         AZ::RHI::ShaderInputNameIndex m_cloudTopOffsetKmIndex = "m_cloudTopOffsetKm";
+        AZ::RHI::ShaderInputNameIndex m_windOffsetKmIndex = "m_windOffsetKm";
+        AZ::RHI::ShaderInputNameIndex m_weatherMapEdgeFadeIndex = "m_weatherMapEdgeFade";
+        AZ::RHI::ShaderInputNameIndex m_cloudViewDistanceFadeStartKmIndex = "m_cloudViewDistanceFadeStartKm";
+        AZ::RHI::ShaderInputNameIndex m_cloudViewDistanceFadeEndKmIndex = "m_cloudViewDistanceFadeEndKm";
 
         AZ::RHI::ShaderInputNameIndex m_aCoefIndex = "m_aCoef";
         AZ::RHI::ShaderInputNameIndex m_sCoefIndex = "m_sCoef";
