@@ -8,6 +8,9 @@
 
 #include <AzCore/EBus/EBus.h>
 #include <AzCore/Interface/Interface.h>
+#include <AzCore/Math/Color.h>
+#include <AzCore/Math/Vector3.h>
+#include <AzCore/std/tuple.h>
 
 #include <VolumetricClouds/VolumetricCloudsTypeIds.h>
 
