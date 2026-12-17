@@ -92,6 +92,15 @@ class WeatherReadinessTests(unittest.TestCase):
         ):
             self.assertIn(structural, body)
 
+    def test_simulation_clock_anchor_rederives_wind_offset(self):
+        controller = (GEM / "Code/Source/Clients/Components/CloudscapeComponentController.cpp").read_text()
+        body = function_body(controller, "void CloudscapeComponentController::SetCloudSimulationTimeSeconds(")
+        self.assertIn("m_cloudSimulationTimeSeconds = simulationTimeSeconds", body)
+        self.assertIn("m_windOffsetKm =", body)
+        self.assertIn("GetCloudWindAdvectionKmPerSec", body)
+        self.assertIn("SubmitShaderConstantData()", body)
+        self.assertIn("simulationTimeSeconds >= 0.0", body)
+
     def test_reprojection_accounts_for_cloud_motion_at_slab_depth(self):
         body = function_body(REPROJECTION_SHADER, "bool GetPreviousPixel(")
         self.assertIn("m_cloudSlabThicknessKm * 0.5", body)
