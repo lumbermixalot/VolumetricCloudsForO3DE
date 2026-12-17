@@ -252,7 +252,11 @@ namespace VolumetricClouds
     //! Functions called by CloudscapeComponentController START
     void CloudscapeFeatureProcessor::UpdateShaderConstantData(const CloudscapeShaderConstantData& shaderData)
     {
-        m_resetHistory = m_resetHistory || !m_hasShaderConstantData || m_shaderConstantData != shaderData
+        // Sun intensity changes continuously during the sun horizon fade. It affects
+        // shading only, not cloud placement, so exclude it from the history reset check.
+        CloudscapeShaderConstantData previous = m_shaderConstantData;
+        previous.m_sunLightIntensity = shaderData.m_sunLightIntensity;
+        m_resetHistory = m_resetHistory || !m_hasShaderConstantData || previous != shaderData
             || m_shaderConstantData.m_lowFrequencyNoiseTexture != shaderData.m_lowFrequencyNoiseTexture
             || m_shaderConstantData.m_highFrequencyNoiseTexture != shaderData.m_highFrequencyNoiseTexture
             || m_shaderConstantData.m_weatherMap != shaderData.m_weatherMap;
