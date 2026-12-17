@@ -67,6 +67,10 @@ namespace VolumetricClouds
         virtual void SetCloudTimeScale(float timeScale) = 0;
         virtual bool IsCloudPaused() = 0;
         virtual void SetCloudPaused(bool paused) = 0;
+        // Sets the simulation clock and re-derives wind displacement from the
+        // current wind vector. Use on first link or after a clock discontinuity,
+        // not every frame.
+        virtual void SetCloudSimulationTimeSeconds(double simulationTimeSeconds) = 0;
         // Cloud Material Properties 
         virtual const CloudMaterialProperties& GetCloudMaterialProperties() = 0;
         virtual void SetCloudMaterialProperties(const CloudMaterialProperties& cmp) = 0;

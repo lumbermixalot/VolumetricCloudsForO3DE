@@ -120,6 +120,7 @@ namespace VolumetricClouds
         void SetCloudTimeScale(float timeScale) override;
         bool IsCloudPaused() override;
         void SetCloudPaused(bool paused) override;
+        void SetCloudSimulationTimeSeconds(double simulationTimeSeconds) override;
         // Cloud Material Properties
         const CloudMaterialProperties& GetCloudMaterialProperties() override;
         void SetCloudMaterialProperties(const CloudMaterialProperties& cmp) override;

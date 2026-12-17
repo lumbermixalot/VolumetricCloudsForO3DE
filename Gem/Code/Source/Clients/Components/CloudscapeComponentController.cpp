@@ -20,6 +20,20 @@
 
 namespace VolumetricClouds
 {
+        namespace
+        {
+            AZ::Vector3 GetCloudWindAdvectionKmPerSec(const CloudscapeShaderConstantData& data)
+            {
+                const float windSpeed = AZ::GetMax(data.m_windSpeedKmPerSec, 0.0f);
+                if (windSpeed <= 0.0f)
+                {
+                    return AZ::Vector3::CreateZero();
+                }
+                const AZ::Vector3 windDirection = data.m_windDirection.GetNormalizedSafe();
+                return (windDirection + AZ::Vector3(0.0f, 0.0f, 0.1f)) * windSpeed;
+            }
+        }
+
         void CloudscapeComponentConfig::Reflect(AZ::ReflectContext* context)
         {
             CloudscapeShaderConstantData::Reflect(context);
@@ -132,6 +146,7 @@ namespace VolumetricClouds
                     ->Event("SetCloudTimeScale", &VolumetricCloudsRequestBus::Events::SetCloudTimeScale)
                     ->Event("IsCloudPaused", &VolumetricCloudsRequestBus::Events::IsCloudPaused)
                     ->Event("SetCloudPaused", &VolumetricCloudsRequestBus::Events::SetCloudPaused)
+                    ->Event("SetCloudSimulationTimeSeconds", &VolumetricCloudsRequestBus::Events::SetCloudSimulationTimeSeconds)
                     // Cloud Material Properties
                     ->Event("GetCloudMaterialProperties", &VolumetricCloudsRequestBus::Events::GetCloudMaterialProperties)
                     ->Event("SetCloudMaterialProperties", &VolumetricCloudsRequestBus::Events::SetCloudMaterialProperties)
@@ -595,13 +610,10 @@ namespace VolumetricClouds
                 const double scaledDelta = static_cast<double>(deltaTime) * static_cast<double>(m_cloudTimeScale);
                 m_cloudSimulationTimeSeconds += scaledDelta;
 
-                const CloudscapeShaderConstantData& data = m_configuration.m_shaderConstantData;
-                const AZ::Vector3 windDirection = data.m_windDirection.GetNormalizedSafe();
-                const float windSpeed = AZ::GetMax(data.m_windSpeedKmPerSec, 0.0f);
-                if (windSpeed > 0.0f)
+                const AZ::Vector3 advectionVelocity = GetCloudWindAdvectionKmPerSec(m_configuration.m_shaderConstantData);
+                if (!advectionVelocity.IsZero())
                 {
-                    const AZ::Vector3 advectionDirection = windDirection + AZ::Vector3(0.0f, 0.0f, 0.1f);
-                    m_windOffsetKm += advectionDirection * (windSpeed * static_cast<float>(scaledDelta));
+                    m_windOffsetKm += advectionVelocity * static_cast<float>(scaledDelta);
                     PushShaderConstantData();
                 }
             }
@@ -798,6 +810,19 @@ namespace VolumetricClouds
         void CloudscapeComponentController::SetCloudPaused(bool paused)
         {
             m_cloudPaused = paused;
+        }
+
+        void CloudscapeComponentController::SetCloudSimulationTimeSeconds(double simulationTimeSeconds)
+        {
+            // Reject negative and non-finite values so a bad snapshot cannot poison the clock.
+            if (!(simulationTimeSeconds >= 0.0))
+            {
+                simulationTimeSeconds = 0.0;
+            }
+            m_cloudSimulationTimeSeconds = simulationTimeSeconds;
+            m_windOffsetKm = GetCloudWindAdvectionKmPerSec(m_configuration.m_shaderConstantData)
+                * static_cast<float>(m_cloudSimulationTimeSeconds);
+            SubmitShaderConstantData();
         }
 
         const CloudMaterialProperties& CloudscapeComponentController::GetCloudMaterialProperties()
