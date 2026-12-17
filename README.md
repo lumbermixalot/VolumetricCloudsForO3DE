@@ -37,8 +37,16 @@ so coverage, height, and density values are not gamma-decoded.
 
 - Cloud buffers and temporal history are stored in `R16G16B16A16_FLOAT`.
 - The compute shader ray-marches 1 of 16 pixels per frame (4×4 temporal pattern) and
-  reprojects history for the remaining pixels. Camera cuts and texture/weather changes reset history;
-  continuous sunlight intensity changes during the horizon fade do not.
+  reprojects history for the remaining pixels at a representative cloud-slab depth, accounting for
+  camera motion and wind/top-shift displacement between frames. Camera cuts, texture swaps, and
+  structural placement/quality changes reset history; continuous weather, wind, fade, and lighting
+  changes converge through reprojection.
+- Wind advection uses an accumulated, pause- and time-scale-aware displacement supplied by the CPU
+  instead of raw scene time. Public `VolumetricCloudsRequestBus` methods expose the simulation clock
+  (`GetCloudSimulationTimeSeconds`, `GetCloudTimeScale`, `SetCloudTimeScale`, `IsCloudPaused`,
+  `SetCloudPaused`) so a weather adapter can mirror the authoritative simulation clock.
+- The weather map is finite by default and can use the `Weather Map Edge Fade` setting to fade
+  coverage and density to zero at its borders. Set it to `0` for seamless tiling maps.
 - Noise generation uses ordered per-mip compute passes so each mip is filtered from the previous level.
 - The cloud compute pass is disabled automatically until all required textures are ready.
 
@@ -52,8 +60,10 @@ so coverage, height, and density values are not gamma-decoded.
 | Sun Horizon Fade | Degrees around the horizon over which cloud sunlight fades to zero. Default `2°`; `0` disables. |
 | Ambient Light Color / Intensity | Sky fill light; modulated by the Sun light, with a small floor that keeps clouds visible at night. |
 | Weather Map Size | World size of the weather map in kilometres. |
+| Weather Map Edge Fade | Normalized border fraction over which weather coverage and density fade to zero. `0` disables (seamless maps); `0.5` fades across half the map. |
 | Cloud Coverage / Density | Coverage threshold and density multiplier. |
-| Wind Speed / Direction | Clouds advect over time; Cloud Top Shift adds height-dependent skew. |
+| Wind Speed / Direction | Clouds advect with the accumulated simulation clock; Cloud Top Shift adds height-dependent skew. |
+| Cloud View Distance Fade Start / End | Camera distance to the cloud-slab inner sphere (km) where opacity starts and finishes fading to zero. Defaults `10.24` / `30.72`. |
 | Cloud Material Properties | Absorption/scattering coefficients, Henyey-Greenstein eccentricity, multi-scatter octaves. |
 
 ## Performance notes
