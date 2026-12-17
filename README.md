@@ -50,7 +50,7 @@ so coverage, height, and density values are not gamma-decoded.
 | Cloud Slab Distance / Thickness | Layer altitude above sea level and depth in kilometres. |
 | Sun Light Intensity | Peak sunlight multiplier for the cloudscape. |
 | Sun Horizon Fade | Degrees around the horizon over which cloud sunlight fades to zero. Default `2°`; `0` disables. |
-| Ambient Light Color / Intensity | Sky fill light; modulated by the Sun light. |
+| Ambient Light Color / Intensity | Sky fill light; modulated by the Sun light, with a small floor that keeps clouds visible at night. |
 | Weather Map Size | World size of the weather map in kilometres. |
 | Cloud Coverage / Density | Coverage threshold and density multiplier. |
 | Wind Speed / Direction | Clouds advect over time; Cloud Top Shift adds height-dependent skew. |
