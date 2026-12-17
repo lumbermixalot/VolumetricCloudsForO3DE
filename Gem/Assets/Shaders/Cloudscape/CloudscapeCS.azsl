@@ -104,11 +104,19 @@ ShaderResourceGroup PassSrg : SRG_PerPass
     float m_weatherMapSizeKm;// = 60;
     float m_globalCloudCoverage;// = 0.40;
     float m_globalCloudDensity;// = 0.5;
-    float m_windSpeedKmPerSec; // Km/sec
     float3 m_windDirection;
     // Pushes the top of the clouds along the wind direction by this
     // distance. Useful for dramatic/artistic effects.
     float m_cloudTopOffsetKm;
+    // Accumulated wind displacement in km, supplied by the CPU from paused and
+    // time-scaled simulation delta. Replaces raw SceneSrg::m_time advection.
+    float3 m_windOffsetKm;
+    // Normalized border fraction of the weather map over which coverage and
+    // density fade to zero. 0 disables the fade for seamless tiling maps.
+    float m_weatherMapEdgeFade;
+    // Distances in km (camera to cloud slab inner sphere) where opacity fades out.
+    float m_cloudViewDistanceFadeStartKm;
+    float m_cloudViewDistanceFadeEndKm;
 
     Texture2D<float2> m_depthStencilTexture;
     Sampler ClampPointSampler
@@ -205,8 +213,14 @@ ShaderResourceGroup PassSrg : SRG_PerPass
 
     float3 GetAmbientLightColor(float heightFraction)
     {
-        const float4 ambientColorAndIntensity = m_ambientLightColorAndIntensity * m_sunColorAndIntensity;
-        const float3 ambientColor = ambientColorAndIntensity.rgb * ambientColorAndIntensity.a;
+        // Keep ambient fill present at night when direct sunlight fades to zero,
+        // so clouds never disappear into the dark sky. Daytime brightness is unchanged.
+        const float ambientSunScale = max(m_sunColorAndIntensity.a, 1.0);
+        const float3 ambientColor =
+            m_ambientLightColorAndIntensity.rgb *
+            m_ambientLightColorAndIntensity.a *
+            m_sunColorAndIntensity.rgb *
+            ambientSunScale;
         return lerp(ambientColor, ambientColor * 10.0, saturate(heightFraction));
     }
 
@@ -215,7 +229,15 @@ ShaderResourceGroup PassSrg : SRG_PerPass
         const float halfWorldSizeKm = m_weatherMapSizeKm * 0.5;
         const float2 uv = float2(1.0 + (worldPosKm.x - halfWorldSizeKm) / m_weatherMapSizeKm,
                                  1.0 + (worldPosKm.y - halfWorldSizeKm) / m_weatherMapSizeKm);
-        return PassSrg::m_weatherMap.SampleLevel(PassSrg::WrapLinearSampler, uv, 0);
+        float4 data = PassSrg::m_weatherMap.SampleLevel(PassSrg::WrapLinearSampler, uv, 0);
+        if (PassSrg::m_weatherMapEdgeFade > 0.0)
+        {
+            const float2 wrappedUv = uv - floor(uv);
+            const float2 edgeDistance = min(wrappedUv, 1.0 - wrappedUv);
+            const float fade = saturate(min(edgeDistance.x, edgeDistance.y) / max(PassSrg::m_weatherMapEdgeFade, 0.0001));
+            data *= fade * fade * (3.0 - 2.0 * fade);
+        }
+        return data;
     }
 
     // Returns a value between 0 and 1 of the height of the point within
@@ -233,11 +255,10 @@ ShaderResourceGroup PassSrg : SRG_PerPass
     {
         // Skew in wind direction.
         worldPosKm += heightFraction * m_windDirection * m_cloudTopOffsetKm;
-        
-        // Animate clouds in wind direction with a small bias upwards.
-        const float deltaTime = SceneSrg::m_time;// - SceneSrg::m_prevTime;
-        const float3 windDirection = m_windDirection + float3(0, 0.0, 0.1);
-        worldPosKm += windDirection * deltaTime * m_windSpeedKmPerSec;
+
+        // Animate clouds with the accumulated, pause/time-scale-aware wind
+        // displacement supplied by the CPU instead of raw scene wall time.
+        worldPosKm += m_windOffsetKm;
 
         return worldPosKm;
     }
@@ -247,13 +268,14 @@ ShaderResourceGroup PassSrg : SRG_PerPass
     {
         // Calculate henyeyGreenstein, which needs the cosine of the angle between the view and the
         // direction towards the sun light.
-        const float cosAngle = dot(m_directionTowardsTheSun, viewDirection);
+        const float cosAngle = clamp(dot(m_directionTowardsTheSun, viewDirection), -1.0, 1.0);
+        // The endpoints are delta distributions, not finite HG lobes.
+        g = clamp(g, -0.99, 0.99);
         const float g2 = g * g;
-        #define INV_4PI (1.0/(4*3.141590))
-        // FIXME/TODO: Do Schlick approximation.
+        #define INV_4PI (1.0/(4*3.141592653589793))
         const float denom = 1 + g2 - 2 * g * cosAngle;
-        // We are doing denom*denom*sqrt(denom) instead of pow(denom, 1.5)
-        const float henyeyGreenstein = (1 - g2) / (denom * denom * sqrt(denom)) * INV_4PI;
+        // HG is normalized over the sphere: the denominator is D^(3/2).
+        const float henyeyGreenstein = (1 - g2) / (denom * sqrt(denom)) * INV_4PI;
         return  henyeyGreenstein;
     }
 
@@ -276,7 +298,7 @@ ShaderResourceGroup PassSrg : SRG_PerPass
 // From GPU Pro 7. Chapter 4
 static float Remap(float value, float oldMin, float oldMax, float newMin, float newMax)
 {
-    return (((value - oldMin) / (oldMax - oldMin)) * (newMax - newMin)) + newMin;
+    return (((value - oldMin) / max(oldMax - oldMin, 0.000001)) * (newMax - newMin)) + newMin;
 }
 
 
@@ -361,7 +383,7 @@ float SampleCloudDensity(float3 worldPosKm, float uvwScale, float mipLevel, floa
 // 3- From GPU Pro 7. Real-Time Voumetric Cloudscapes.
 //    a. Use cone sampling of increasing radius.
 //    b. Powder Sugar effect.
-float3 GetMultiScatteredLuminance(float3 rayWorldPosKm, float stepSizeKm, float3 viewDirection)
+float3 GetMultiScatteredLuminance(float3 rayWorldPosKm, float3 viewDirection)
 {
     // REMARK: On an NVDIA 4090 RTX, at 2560x1440 resolution I benchmarked at different
     // light integration steps:
@@ -396,8 +418,11 @@ float3 GetMultiScatteredLuminance(float3 rayWorldPosKm, float stepSizeKm, float3
         float3(-0.40700059, -0.25467177, -0.87720739),
     };
 
-    float3 samplePosKm = rayWorldPosKm;
-    float rayStepSizeKm = stepSizeKm;
+    // A fixed world-space shadow budget, independent of the camera ray's step count.
+    // Six growing, non-overlapping segments span one cloud-layer thickness.
+    const float shadowDistanceKm = PassSrg::m_cloudSlabThicknessKm;
+    const float baseShadowStepKm = shadowDistanceKm / float((1 << NUM_LIGHT_SAMPLES) - 1);
+    float segmentStartKm = 0.0;
     const float3 directionTowardsTheSun = PassSrg::m_directionTowardsTheSun;
 
 	float opticalDepth = 0;
@@ -411,10 +436,11 @@ float3 GetMultiScatteredLuminance(float3 rayWorldPosKm, float stepSizeKm, float3
 	{
 
         const float3 randomDirection = normalize(directionTowardsTheSun + NOISE_KERNEL[stepIdx] * 0.1);
-        const float lightStepDistance = rayStepSizeKm * distanceMultipler;
-		float3 posInConeKm = rayWorldPosKm + randomDirection * lightStepDistance;
+        const float lightStepDistance = baseShadowStepKm * distanceMultipler;
+        const float sampleDistanceKm = segmentStartKm + 0.5 * lightStepDistance;
+		float3 posInConeKm = rayWorldPosKm + randomDirection * sampleDistanceKm;
         float heightFraction = PassSrg::GetHeightFraction(posInConeKm);
-		if(heightFraction <= 1.00)
+		if(heightFraction >= 0.0 && heightFraction <= 1.0)
 		{
             // Only if we are inside the cloud formation spherical slab, we'll do calculations. 
 			// Always sample cheaply.
@@ -425,7 +451,8 @@ float3 GetMultiScatteredLuminance(float3 rayWorldPosKm, float stepSizeKm, float3
 			}
 		}
 
-        distanceMultipler *= 2; // Doubling at each step makes a huge difference.
+        segmentStartKm += lightStepDistance;
+        distanceMultipler *= 2;
         mipLevel += 1.0;
 	}
 
@@ -670,7 +697,7 @@ float4 GetCloudColor(const float2 pixUV, const float2 pixLoc)
         float stepTransmittance = exp(-eCoef * sampledCloudDensity * stepSizeKm);
 
         // Calculate the Light Energy that arrives as this point in the raymarch.
-        const float3 luminance = GetMultiScatteredLuminance(rayWorldPosKm, stepSizeKm, rayDirection) + PassSrg::GetAmbientLightColor(heightFraction);
+        const float3 luminance = GetMultiScatteredLuminance(rayWorldPosKm, rayDirection) + PassSrg::GetAmbientLightColor(heightFraction);
 
         // The frostbite trick for better integration.
         float3 integScatt = (luminance - luminance * stepTransmittance) / eCoef;
@@ -698,14 +725,13 @@ float4 GetCloudColor(const float2 pixUV, const float2 pixLoc)
 
     //totalColor = max(PassSrg::GetAmbientLightColor(0), totalColor);
 
-    // We are going to alter alpha (reduce it) starting with the current value
-    // all the way to 0 if the distance from the camera to the inner sphere starts to exceed
-    // 10 times the camera far plane distance.
-    const float alphaReduceStartDistance = (10 * 1024.0)*0.001;
+    // Fade clouds out between the configured start and end view distances.
+    const float alphaReduceStartDistance = PassSrg::m_cloudViewDistanceFadeStartKm;
+    const float alphaReduceEndDistance = max(PassSrg::m_cloudViewDistanceFadeEndKm, alphaReduceStartDistance + 0.001);
     if (distanceToInnerSphereKm >= alphaReduceStartDistance)
     {
-        const float maxDistance = alphaReduceStartDistance * 3.0;//PassSrg::m_weatherMapSizeKm * 0.5;
-        const float fraction = saturate((distanceToInnerSphereKm - alphaReduceStartDistance)/maxDistance);
+        const float fraction = saturate((distanceToInnerSphereKm - alphaReduceStartDistance)
+            / (alphaReduceEndDistance - alphaReduceStartDistance));
         totalAlpha = lerp(totalAlpha, 0, fraction);
         totalColor = lerp(totalColor, float3(0, 0.0, 0), fraction);
     }
@@ -732,7 +758,7 @@ void MainCS(uint3 thread_id: SV_DispatchThreadID)
     // Do nothing if we are outside the target texture dimensions.
     uint2 texDims;
     PassSrg::m_cloudscapeOut[0].GetDimensions(texDims.x, texDims.y);
-    if ((pixelLoc.x >= texDims.x) || (pixelLoc.y >= texDims.y))
+    if ((thread_id.x * 4 >= texDims.x) || (thread_id.y * 4 >= texDims.y))
     {
         return;
     }
@@ -747,7 +773,8 @@ void MainCS(uint3 thread_id: SV_DispatchThreadID)
     //     return;
     // }
 
-    float2 pixelLocF = float2(pixelLoc);
+    pixelLoc = min(pixelLoc, texDims - 1);
+    float2 pixelLocF = float2(pixelLoc) + 0.5;
     float2 pixelUV = pixelLocF / float2(texDims);
     float4 cloudColor = GetCloudColor(pixelUV, pixelLocF);
     

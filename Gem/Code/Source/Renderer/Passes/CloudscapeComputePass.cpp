@@ -31,6 +31,7 @@ namespace VolumetricClouds
     CloudscapeComputePass::CloudscapeComputePass(const AZ::RPI::PassDescriptor& descriptor)
         : AZ::RPI::ComputePass(descriptor)
     {
+        SetEnabled(false);
     }
 
     CloudscapeComputePass::~CloudscapeComputePass()
@@ -121,7 +122,6 @@ namespace VolumetricClouds
     void CloudscapeComputePass::CompileResources(const AZ::RHI::FrameGraphCompileContext& context)
     {
        AZ_Assert(m_shaderResourceGroup != nullptr, "CloudscapeComputePass %s has a null shader resource group when calling Compile.", GetPathName().GetCStr());
-
        m_shaderResourceGroup->SetConstant(m_pixelIndex4x4Index, m_pixelIndex4x4);
 
        if (m_srgNeedsUpdate && m_shaderConstantData)
@@ -146,7 +146,12 @@ namespace VolumetricClouds
            ambientLightColorAndIntensity.SetA(m_shaderConstantData->m_ambientLightIntensity);
            m_shaderResourceGroup->SetConstant(m_ambientLightColorAndIntensityIndex, ambientLightColorAndIntensity);
            
-           m_shaderResourceGroup->SetConstant(m_directionTowardsTheSunIndex, m_shaderConstantData->m_directionTowardsTheSun);
+           auto sunDirection = m_shaderConstantData->m_directionTowardsTheSun.GetNormalizedSafe();
+           if (sunDirection.IsZero())
+           {
+               sunDirection = AZ::Vector3::CreateAxisZ();
+           }
+           m_shaderResourceGroup->SetConstant(m_directionTowardsTheSunIndex, sunDirection);
 
            // The user inputs the data in [m-1], but the shader assumes all the data is computed in Km.
            const float absorptionCoefficient = m_shaderConstantData->m_cloudMaterialProperties.m_absorptionCoefficient * (1000.0f); //* 10.0f);
@@ -168,9 +173,12 @@ namespace VolumetricClouds
            windDirection = AZ::IsClose(windDirectionLength, 0.0f, 0.01f)
                ? AZ::Vector3::CreateZero()
                : (windDirection / windDirectionLength);
-           m_shaderResourceGroup->SetConstant(m_windSpeedKmPerSecIndex, m_shaderConstantData->m_windSpeedKmPerSec);
            m_shaderResourceGroup->SetConstant(m_windDirectionIndex, windDirection);
            m_shaderResourceGroup->SetConstant(m_cloudTopOffsetKmIndex, m_shaderConstantData->m_cloudTopOffsetKm);
+           m_shaderResourceGroup->SetConstant(m_windOffsetKmIndex, m_shaderConstantData->m_windOffsetKm);
+           m_shaderResourceGroup->SetConstant(m_weatherMapEdgeFadeIndex, m_shaderConstantData->m_weatherMapEdgeFade);
+           m_shaderResourceGroup->SetConstant(m_cloudViewDistanceFadeStartKmIndex, m_shaderConstantData->m_cloudViewDistanceFadeStartKm);
+           m_shaderResourceGroup->SetConstant(m_cloudViewDistanceFadeEndKmIndex, m_shaderConstantData->m_cloudViewDistanceFadeEndKm);
 
            m_shaderResourceGroup->SetImage(m_lowFreqNoiseTextureImageIndex, m_shaderConstantData->m_lowFrequencyNoiseTexture);
            m_shaderResourceGroup->SetImage(m_highFreqNoiseTextureImageIndex, m_shaderConstantData->m_highFrequencyNoiseTexture);
@@ -196,12 +204,14 @@ namespace VolumetricClouds
             !shaderData.m_highFrequencyNoiseTexture ||
             !shaderData.m_weatherMap)
         {
+            m_shaderDataStorage = {};
             m_shaderConstantData = nullptr;
             SetEnabled(false);
         }
         else
         {
-            m_shaderConstantData = &shaderData;
+            m_shaderDataStorage = shaderData;
+            m_shaderConstantData = &m_shaderDataStorage;
             m_srgNeedsUpdate = true;
             if (!IsEnabled())
             {

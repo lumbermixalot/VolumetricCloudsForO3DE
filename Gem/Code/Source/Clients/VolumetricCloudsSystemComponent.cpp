@@ -8,6 +8,7 @@
 
 #include <AzCore/Serialization/SerializeContext.h>
 
+#include <Atom/RPI.Public/FeatureProcessorFactory.h>
 #include <Atom/RPI.Public/Scene.h>
 
 #include <VolumetricClouds/VolumetricCloudsTypeIds.h>
@@ -50,12 +51,17 @@ namespace VolumetricClouds
         incompatible.push_back(AZ_CRC_CE("VolumetricCloudsService"));
     }
 
-    void VolumetricCloudsSystemComponent::GetRequiredServices([[maybe_unused]] AZ::ComponentDescriptor::DependencyArrayType& required)
+    void VolumetricCloudsSystemComponent::GetRequiredServices(AZ::ComponentDescriptor::DependencyArrayType& required)
     {
+        // Activate() registers passes with the pass system owned by RPI.
+        required.push_back(AZ_CRC_CE("RPISystem"));
     }
 
-    void VolumetricCloudsSystemComponent::GetDependentServices([[maybe_unused]] AZ::ComponentDescriptor::DependencyArrayType& dependent)
+    void VolumetricCloudsSystemComponent::GetDependentServices(AZ::ComponentDescriptor::DependencyArrayType& dependent)
     {
+        // Optional. When CelestialCycle is enabled, activate after it so the night-sky
+        // pass already exists and the cloud raster pass can be placed after it.
+        dependent.push_back(AZ_CRC_CE("CelestialCycleSystemService"));
     }
 
     VolumetricCloudsSystemComponent::VolumetricCloudsSystemComponent()
@@ -75,14 +81,30 @@ namespace VolumetricClouds
         auto* passSystem = AZ::RPI::PassSystemInterface::Get();
         AZ_Assert(passSystem, "Cannot get the pass system.");
 
-        // Register volumetric clouds related custom passes
-        passSystem->AddPassCreator(AZ::Name("CloudTextureComputePass"), &CloudTextureComputePass::Create);
-        passSystem->AddPassCreator(AZ::Name("CloudscapeComputePass"), &CloudscapeComputePass::Create);
-        passSystem->AddPassCreator(AZ::Name("CloudscapeRasterPass"), &CloudscapeRasterPass::Create);
+        // PassFactory has no remove API in 26.10. A second Activate (editor reload of the
+        // system component) must not assert on a creator that is already registered.
+        auto addCreator = [passSystem](const char* className, AZ::RPI::PassCreator create)
+        {
+            const AZ::Name name(className);
+            if (!passSystem->HasCreatorForClass(name))
+            {
+                passSystem->AddPassCreator(name, create);
+            }
+        };
+        addCreator("CloudTextureComputePass", &CloudTextureComputePass::Create);
+        addCreator("CloudscapeComputePass", &CloudscapeComputePass::Create);
+        addCreator("CloudscapeRasterPass", &CloudscapeRasterPass::Create);
 
         // Setup handler for load pass templates mappings
         m_loadTemplatesHandler = AZ::RPI::PassSystemInterface::OnReadyLoadTemplatesEvent::Handler([this]() { this->LoadPassTemplateMappings(); });
         passSystem->ConnectEvent(m_loadTemplatesHandler);
+
+        if (auto* factory = AZ::RPI::FeatureProcessorFactory::Get())
+        {
+            factory->RegisterFeatureProcessor<CloudTexturesComputeFeatureProcessor>();
+            factory->RegisterFeatureProcessor<CloudTexturesDebugViewerFeatureProcessor>();
+            factory->RegisterFeatureProcessor<CloudscapeFeatureProcessor>();
+        }
     }
 
     void VolumetricCloudsSystemComponent::LoadPassTemplateMappings()
@@ -97,6 +119,12 @@ namespace VolumetricClouds
     void VolumetricCloudsSystemComponent::Deactivate()
     {
         m_loadTemplatesHandler.Disconnect();
+        if (auto* factory = AZ::RPI::FeatureProcessorFactory::Get())
+        {
+            factory->UnregisterFeatureProcessor<CloudscapeFeatureProcessor>();
+            factory->UnregisterFeatureProcessor<CloudTexturesDebugViewerFeatureProcessor>();
+            factory->UnregisterFeatureProcessor<CloudTexturesComputeFeatureProcessor>();
+        }
     }
 
 

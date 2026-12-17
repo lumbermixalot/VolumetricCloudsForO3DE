@@ -3,11 +3,11 @@
     "version": "1.0.0",
     "display_name": "Volumetric Clouds",
     "license": "MIT",
-    "license_url": "",
+    "license_url": "https://github.com/lumbermixalot/VolumetricCloudsForO3DE/blob/main/LICENSE",
     "origin": "Galib Arrieta",
-    "origin_url": "",
+    "origin_url": "https://github.com/lumbermixalot",
     "type": "Code",
-    "summary": "Provides A Volumetric Clouds Component",
+    "summary": "Temporal volumetric cloudscapes for the O3DE Atom renderer.",
     "canonical_tags": [
         "Gem"
     ],
@@ -21,9 +21,12 @@
         "Linux"
     ],
     "icon_path": "",
-    "requirements": "",
-    "documentation_url": "",
-    "dependencies": [],
+    "requirements": "Requires O3DE 26.10+ with the Atom renderer and CommonFeaturesAtom. The render pipeline must contain DepthPrePass, MotionVectorPass and TransparentPass.",
+    "documentation_url": "https://github.com/lumbermixalot/VolumetricCloudsForO3DE#readme",
+    "dependencies": [
+        "Atom_RPI",
+        "CommonFeaturesAtom"
+    ],
     "repo_uri": "",
     "compatible_engines": [],
     "engine_api_dependencies": [],

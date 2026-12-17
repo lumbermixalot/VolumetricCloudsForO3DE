@@ -9,6 +9,7 @@
 
 #include <AzCore/Component/Component.h>
 #include <AzCore/Component/TransformBus.h>
+#include <AzCore/Component/TickBus.h>
 
 #include <Atom/RPI.Public/ViewportContextBus.h>
 #include <Atom/RPI.Reflect/Image/StreamingImageAsset.h>
@@ -45,6 +46,9 @@ namespace VolumetricClouds
         // An entity that has a directional light component which will be used
         // to define the color of the sun light and direction-towards-the-sun.
         AZ::EntityId m_sunEntity;
+        //! Degrees around the horizon over which cloud sunlight fades to zero.
+        //! 0 disables the fade.
+        float m_sunHorizonFadeDegrees = 2.0f;
 
         AZ::Data::Asset<AZ::RPI::StreamingImageAsset> m_weatherMap;
 
@@ -57,6 +61,7 @@ namespace VolumetricClouds
         , private AZ::Data::AssetBus::Handler
         , private AZ::TransformNotificationBus::Handler // To detect changes in Sun direction.
         , private AZ::RPI::ViewportContextIdNotificationBus::Handler
+        , private AZ::TickBus::Handler
         , public VolumetricCloudsRequestBus::Handler
     {
     public:
@@ -110,6 +115,12 @@ namespace VolumetricClouds
         void SetWindVelocity(const AZ::Vector3& velocity) override;
         float GetCloudTopShiftKm() override;
         void SetCloudTopShiftKm(float topShiftKm) override;
+        double GetCloudSimulationTimeSeconds() override;
+        float GetCloudTimeScale() override;
+        void SetCloudTimeScale(float timeScale) override;
+        bool IsCloudPaused() override;
+        void SetCloudPaused(bool paused) override;
+        void SetCloudSimulationTimeSeconds(double simulationTimeSeconds) override;
         // Cloud Material Properties
         const CloudMaterialProperties& GetCloudMaterialProperties() override;
         void SetCloudMaterialProperties(const CloudMaterialProperties& cmp) override;
@@ -127,6 +138,8 @@ namespace VolumetricClouds
 
         void FetchAllSunLightData();
         void NotifySunLightDataChanged();
+        void UpdateEffectiveSunLightIntensity();
+        void PushShaderConstantData();
 
         // A helper function that makes sure the shader constant data
         // make sense and are clamped within good boundaries before being sent to the
@@ -142,6 +155,7 @@ namespace VolumetricClouds
         //! Data::AssetBus
         void OnAssetReady(AZ::Data::Asset<AZ::Data::AssetData> asset) override;
         void OnAssetReloaded(AZ::Data::Asset<AZ::Data::AssetData> asset) override;
+        void OnAssetError(AZ::Data::Asset<AZ::Data::AssetData> asset) override;
         //! Common functionality of AssetBus events.
         void OnAssetStateChanged(AZ::Data::Asset<AZ::Data::AssetData> asset, bool isReload);
 
@@ -152,6 +166,9 @@ namespace VolumetricClouds
 
         //! RPI::ViewportContextIdNotificationBus
         void OnViewportSizeChanged(AzFramework::WindowSize size) override;
+        void OnTick(float deltaTime, AZ::ScriptTimePoint time) override;
+        bool m_weatherUpdatePending = false;
+        bool m_resizePending = false;
 
         // This boolean was added so only one Volumetric Cloudscape component is active per level.
         bool m_isActive = false;
@@ -164,8 +181,15 @@ namespace VolumetricClouds
         AZ::EntityId m_entityId;
         CloudscapeComponentConfig m_configuration;
         CloudscapeComponentConfig m_prevConfiguration;
+        // Working sun intensity sent to the shader: configured intensity scaled by horizon fade.
+        float m_effectiveSunLightIntensity = 1.0f;
+        // Accumulated renderer simulation clock and wind displacement.
+        double m_cloudSimulationTimeSeconds = 0.0;
+        AZ::Vector3 m_windOffsetKm = AZ::Vector3::CreateZero();
+        float m_cloudTimeScale = 1.0f;
+        bool m_cloudPaused = false;
 
-        AZ::RPI::Scene* m_scene; //Cache a reference to the scene where @m_entityId exists.
+        AZ::RPI::Scene* m_scene = nullptr; //Cache a reference to the scene where @m_entityId exists.
         CloudscapeFeatureProcessor* m_cloudscapeFeatureProcessor = nullptr;
 
         AZ::Render::DirectionalLightConfigurationChangedEvent::Handler m_directionalLightConfigChangedEventHandler;

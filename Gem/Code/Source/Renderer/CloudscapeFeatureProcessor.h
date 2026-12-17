@@ -19,11 +19,19 @@
 #include <Renderer/CloudTexturePresentationData.h>
 #include <Renderer/Passes/CloudTextureComputeData.h>
 #include <Renderer/CloudscapeShaderConstantData.h>
+#include <Renderer/Passes/CloudscapeComputePass.h>
+#include <Renderer/Passes/CloudscapeRasterPass.h>
 
-class AZ::RPI::Scene;
+namespace AZ::RPI
+{
+    class Scene;
+}
 
 namespace VolumetricClouds
 {
+    class CloudscapeComputePass;
+    class CloudscapeRasterPass;
+
     class CloudscapeFeatureProcessor final
         : public AZ::RPI::FeatureProcessor
     {
@@ -85,19 +93,33 @@ namespace VolumetricClouds
         // the counter to the Cloudscape passes so they know who is the current frame and who is the
         // previous frame.
         uint32_t m_frameCounter = 0;
+        bool m_resetHistory = true;
+        AZ::Matrix4x4 m_previousCamera = AZ::Matrix4x4::CreateIdentity();
+        AZ::Vector3 m_previousCloudDisplacementKm = AZ::Vector3::CreateZero();
+        AZ::Vector3 m_cloudDisplacementDeltaKm = AZ::Vector3::CreateZero();
 
         // The passes managed by this feature processor.
-        CloudscapeComputePass* m_cloudscapeComputePass = nullptr;
-        AZ::RPI::ComputePass* m_cloudscapeReprojectionPass = nullptr;
-        CloudscapeRasterPass* m_cloudscapeRenderPass = nullptr;
+        AZ::RPI::Ptr<CloudscapeComputePass> m_cloudscapeComputePass = nullptr;
+        AZ::RPI::Ptr<AZ::RPI::ComputePass> m_cloudscapeReprojectionPass = nullptr;
+        AZ::RPI::Ptr<CloudscapeRasterPass> m_cloudscapeRenderPass = nullptr;
 
         // Shader constants for m_cloudscapeReprojectionPass
         AZ::RHI::ShaderInputNameIndex m_pixelIndex4x4Index = "m_pixelIndex4x4";
+        AZ::RHI::ShaderInputNameIndex m_historyValidIndex = "m_historyValid";
+        AZ::RHI::ShaderInputNameIndex m_planetRadiusKmIndex = "m_planetRadiusKm";
+        AZ::RHI::ShaderInputNameIndex m_cloudSlabDistanceAboveSeaLevelKmIndex = "m_cloudSlabDistanceAboveSeaLevelKm";
+        AZ::RHI::ShaderInputNameIndex m_cloudSlabThicknessKmIndex = "m_cloudSlabThicknessKm";
+        AZ::RHI::ShaderInputNameIndex m_cloudDisplacementDeltaKmIndex = "m_cloudDisplacementDeltaKm";
 
-        const CloudscapeShaderConstantData* m_shaderConstantData = nullptr;
+        CloudscapeShaderConstantData m_shaderConstantData;
+        bool m_hasShaderConstantData = false;
+        AZ::RPI::RenderPipeline* m_renderPipeline = nullptr;
+        void OnRenderPipelineRemoved(AZ::RPI::RenderPipeline* pipeline) override;
+        void RemovePasses();
 
         ////////////////////////////////////////////////////
 
         AzFramework::WindowSize m_viewportSize{0,0};
+        bool m_waitingForViewport = false;
     };
 } // namespace VolumetricClouds

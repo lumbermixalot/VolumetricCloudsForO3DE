@@ -6,8 +6,10 @@
 */
 
 #include <AzCore/Asset/AssetSerializer.h>
+#include <AzCore/Math/MathUtils.h>
 #include <AzCore/Serialization/SerializeContext.h>
 
+#include <Atom/RPI.Public/RPISystemInterface.h>
 #include <Atom/RPI.Public/Scene.h>
 #include <Atom/RPI.Public/RPIUtils.h>
 #include <Atom/RPI.Public/View.h>
@@ -18,6 +20,20 @@
 
 namespace VolumetricClouds
 {
+        namespace
+        {
+            AZ::Vector3 GetCloudWindAdvectionKmPerSec(const CloudscapeShaderConstantData& data)
+            {
+                const float windSpeed = AZ::GetMax(data.m_windSpeedKmPerSec, 0.0f);
+                if (windSpeed <= 0.0f)
+                {
+                    return AZ::Vector3::CreateZero();
+                }
+                const AZ::Vector3 windDirection = data.m_windDirection.GetNormalizedSafe();
+                return (windDirection + AZ::Vector3(0.0f, 0.0f, 0.1f)) * windSpeed;
+            }
+        }
+
         void CloudscapeComponentConfig::Reflect(AZ::ReflectContext* context)
         {
             CloudscapeShaderConstantData::Reflect(context);
@@ -29,6 +45,7 @@ namespace VolumetricClouds
                     ->Field("LowFreqTextureEntity", &CloudscapeComponentConfig::m_lowFreqTextureEntity)
                     ->Field("HighFreqTextureEntity", &CloudscapeComponentConfig::m_highFreqTextureEntity)
                     ->Field("SunEntity", &CloudscapeComponentConfig::m_sunEntity)
+                    ->Field("SunHorizonFadeDegrees", &CloudscapeComponentConfig::m_sunHorizonFadeDegrees)
                     ->Field("WeatherMap", &CloudscapeComponentConfig::m_weatherMap)
                     ->Field("ShaderConstantData", &CloudscapeComponentConfig::m_shaderConstantData)
                     ;
@@ -44,6 +61,10 @@ namespace VolumetricClouds
                         ->DataElement(AZ::Edit::UIHandlers::Default, &CloudscapeComponentConfig::m_highFreqTextureEntity, "High Frequency Texture Entity", "An entity that provides a, typically 32x32x32, Texture3D for sampling high frequency cloud-like data.")
                         ->DataElement(AZ::Edit::UIHandlers::Default, &CloudscapeComponentConfig::m_weatherMap, "Weather Map", "4-channels weather map data.")
                         ->DataElement(AZ::Edit::UIHandlers::Default, &CloudscapeComponentConfig::m_sunEntity, "Sun Entity", "An entity with a Directional Light Component, representing the Sun. Defines sun light direction and color.")
+                        ->DataElement(AZ::Edit::UIHandlers::Slider, &CloudscapeComponentConfig::m_sunHorizonFadeDegrees, "Sun Horizon Fade", "Degrees around the horizon over which cloud sunlight fades to zero. 0 disables the fade.")
+                            ->Attribute(AZ::Edit::Attributes::Min, 0.0f)
+                            ->Attribute(AZ::Edit::Attributes::Max, 15.0f)
+                            ->Attribute(AZ::Edit::Attributes::Suffix, " deg")
                         ->DataElement(AZ::Edit::UIHandlers::Default, &CloudscapeComponentConfig::m_shaderConstantData, "Shader Constants", "")
                         ;
                 }
@@ -120,6 +141,12 @@ namespace VolumetricClouds
                     ->Event("SetWindVelocity", &VolumetricCloudsRequestBus::Events::SetWindVelocity)
                     ->Event("GetCloudTopShiftKm", &VolumetricCloudsRequestBus::Events::GetCloudTopShiftKm)
                     ->Event("SetCloudTopShiftKm", &VolumetricCloudsRequestBus::Events::SetCloudTopShiftKm)
+                    ->Event("GetCloudSimulationTimeSeconds", &VolumetricCloudsRequestBus::Events::GetCloudSimulationTimeSeconds)
+                    ->Event("GetCloudTimeScale", &VolumetricCloudsRequestBus::Events::GetCloudTimeScale)
+                    ->Event("SetCloudTimeScale", &VolumetricCloudsRequestBus::Events::SetCloudTimeScale)
+                    ->Event("IsCloudPaused", &VolumetricCloudsRequestBus::Events::IsCloudPaused)
+                    ->Event("SetCloudPaused", &VolumetricCloudsRequestBus::Events::SetCloudPaused)
+                    ->Event("SetCloudSimulationTimeSeconds", &VolumetricCloudsRequestBus::Events::SetCloudSimulationTimeSeconds)
                     // Cloud Material Properties
                     ->Event("GetCloudMaterialProperties", &VolumetricCloudsRequestBus::Events::GetCloudMaterialProperties)
                     ->Event("SetCloudMaterialProperties", &VolumetricCloudsRequestBus::Events::SetCloudMaterialProperties)
@@ -156,8 +183,13 @@ namespace VolumetricClouds
                 return;
             }
             m_isActive = true;
+            AZ::TickBus::Handler::BusConnect();
             VolumetricCloudsRequestBus::Handler::BusConnect();
 
+            m_cloudSimulationTimeSeconds = 0.0;
+            m_windOffsetKm = AZ::Vector3::CreateZero();
+            m_cloudTimeScale = 1.0f;
+            m_cloudPaused = false;
             m_entityId = entityId;
             m_scene = AZ::RPI::Scene::GetSceneForEntityId(m_entityId);
 
@@ -195,10 +227,17 @@ namespace VolumetricClouds
 
             m_prevConfiguration = m_configuration;
             EnableFeatureProcessor();
+            m_weatherUpdatePending = m_configuration.m_weatherMap.IsReady();
+            SubmitShaderConstantData();
 
             auto viewportContextInterface = AZ::Interface<AZ::RPI::ViewportContextRequestsInterface>::Get();
-            auto viewportContext = viewportContextInterface->GetViewportContextByScene(m_scene);
-            AZ::RPI::ViewportContextIdNotificationBus::Handler::BusConnect(viewportContext->GetId());
+            if (viewportContextInterface)
+            {
+                if (auto viewportContext = viewportContextInterface->GetViewportContextByScene(m_scene))
+                {
+                    AZ::RPI::ViewportContextIdNotificationBus::Handler::BusConnect(viewportContext->GetId());
+                }
+            }
 
         }
 
@@ -209,6 +248,10 @@ namespace VolumetricClouds
                 return;
             }
 
+            AZ::TickBus::Handler::BusDisconnect();
+            m_weatherUpdatePending = false;
+            m_resizePending = false;
+            m_isBatchingShaderConstantChanges = false;
             VolumetricCloudsRequestBus::Handler::BusDisconnect();
             AZ::RPI::ViewportContextIdNotificationBus::Handler::BusDisconnect();
             m_directionalLightConfigChangedEventHandler.Disconnect();
@@ -222,6 +265,15 @@ namespace VolumetricClouds
                 m_cloudscapeFeatureProcessor = nullptr;
                 m_scene = nullptr;
             }
+            m_scene = nullptr;
+            m_configuration.m_shaderConstantData.m_lowFrequencyNoiseTexture.reset();
+            m_configuration.m_shaderConstantData.m_highFrequencyNoiseTexture.reset();
+            m_configuration.m_shaderConstantData.m_weatherMap.reset();
+            m_prevConfiguration = m_configuration;
+            m_cloudSimulationTimeSeconds = 0.0;
+            m_windOffsetKm = AZ::Vector3::CreateZero();
+            m_cloudTimeScale = 1.0f;
+            m_cloudPaused = false;
             m_isActive = false;
         }
 
@@ -248,7 +300,7 @@ namespace VolumetricClouds
 
             auto weatherMapAssetId = m_configuration.m_weatherMap.GetId();
             auto prevWeatherMapAssetId = m_prevConfiguration.m_weatherMap.GetId();
-            if (weatherMapAssetId.IsValid() && (weatherMapAssetId != prevWeatherMapAssetId))
+            if (weatherMapAssetId != prevWeatherMapAssetId)
             {
                 AZ::Data::AssetBus::Handler::BusDisconnect();
 
@@ -258,8 +310,13 @@ namespace VolumetricClouds
                 {
                     m_configuration.m_shaderConstantData.m_weatherMap.reset();
                 }
-                AZ::Data::AssetBus::Handler::BusConnect(weatherMapAssetId);
-                m_configuration.m_weatherMap.QueueLoad();
+                m_weatherUpdatePending = false;
+                if (weatherMapAssetId.IsValid())
+                {
+                    AZ::Data::AssetBus::Handler::BusConnect(weatherMapAssetId);
+                    m_configuration.m_weatherMap.QueueLoad();
+                    m_weatherUpdatePending = m_configuration.m_weatherMap.IsReady();
+                }
             }
 
             if (m_cloudscapeFeatureProcessor)
@@ -319,7 +376,8 @@ namespace VolumetricClouds
                     }
                 }
                 
-                if (m_prevConfiguration.m_shaderConstantData != m_configuration.m_shaderConstantData)
+                if (m_prevConfiguration.m_sunHorizonFadeDegrees != m_configuration.m_sunHorizonFadeDegrees ||
+                    m_prevConfiguration.m_shaderConstantData != m_configuration.m_shaderConstantData)
                 {
                     doUpdate = true;
                 }
@@ -336,9 +394,17 @@ namespace VolumetricClouds
 
         void CloudscapeComponentController::EnableFeatureProcessor()
         {
+            if (!AZ::RPI::RPISystemInterface::Get())
+            {
+                return;
+            }
             if (m_scene)
             {
-                m_cloudscapeFeatureProcessor = m_scene->EnableFeatureProcessor<CloudscapeFeatureProcessor>();
+                m_cloudscapeFeatureProcessor = m_scene->GetFeatureProcessor<CloudscapeFeatureProcessor>();
+                if (!m_cloudscapeFeatureProcessor)
+                {
+                    m_cloudscapeFeatureProcessor = m_scene->EnableFeatureProcessor<CloudscapeFeatureProcessor>();
+                }
             }
 
             AZ_Assert(!!m_cloudscapeFeatureProcessor, "Failed to enable CloudscapeFeatureProcessor");
@@ -358,8 +424,39 @@ namespace VolumetricClouds
                     : 1;
                 uint32_t maxMipLevels = AZStd::min(imageMipLevels, m_configuration.m_shaderConstantData.m_maxMipLevels);
                 m_configuration.m_shaderConstantData.m_clampedMipLevels = AZStd::max(1u, maxMipLevels);
-                m_cloudscapeFeatureProcessor->UpdateShaderConstantData(m_configuration.m_shaderConstantData);
+                PushShaderConstantData();
             }
+        }
+
+        void CloudscapeComponentController::UpdateEffectiveSunLightIntensity()
+        {
+            const float baseIntensity = AZ::GetMax(m_configuration.m_shaderConstantData.m_sunLightIntensity, 0.0f);
+            const float fadeDegrees = AZ::GetClamp(m_configuration.m_sunHorizonFadeDegrees, 0.0f, 45.0f);
+            if (fadeDegrees <= 0.0f)
+            {
+                m_effectiveSunLightIntensity = baseIntensity;
+                return;
+            }
+
+            const AZ::Vector3 towardsSun = m_configuration.m_shaderConstantData.m_directionTowardsTheSun.GetNormalizedSafe();
+            const float elevationSin = towardsSun.IsZero() ? 1.0f : towardsSun.GetZ();
+            const float bandSin = AZStd::sin(AZ::DegToRad(fadeDegrees));
+            const float factor = AZ::GetClamp((elevationSin + bandSin) / (2.0f * bandSin), 0.0f, 1.0f);
+            const float smoothFactor = factor * factor * (3.0f - 2.0f * factor);
+            m_effectiveSunLightIntensity = baseIntensity * smoothFactor;
+        }
+
+        void CloudscapeComponentController::PushShaderConstantData()
+        {
+            if (!m_cloudscapeFeatureProcessor)
+            {
+                return;
+            }
+            UpdateEffectiveSunLightIntensity();
+            CloudscapeShaderConstantData submitted = m_configuration.m_shaderConstantData;
+            submitted.m_sunLightIntensity = m_effectiveSunLightIntensity;
+            submitted.m_windOffsetKm = m_windOffsetKm;
+            m_cloudscapeFeatureProcessor->UpdateShaderConstantData(submitted);
         }
 
         //////////////////////////////////////////////////////////////////
@@ -371,7 +468,7 @@ namespace VolumetricClouds
             {
                 m_configuration.m_shaderConstantData.m_lowFrequencyNoiseTexture = image;
             }
-            else if (entityId == m_configuration.m_highFreqTextureEntity)
+            if (entityId == m_configuration.m_highFreqTextureEntity)
             {
                 m_configuration.m_shaderConstantData.m_highFrequencyNoiseTexture = image;
             }
@@ -389,26 +486,10 @@ namespace VolumetricClouds
             {
                 AZ_Info(LogName, "The weather map texture asset is ready: %s", asset.GetHint().c_str());
                 m_configuration.m_weatherMap = asset;
-                auto updateTexture = [this]()
-                {
-                    if (m_cloudscapeFeatureProcessor)
-                    {
-                        m_configuration.m_shaderConstantData.m_weatherMap = AZ::RPI::StreamingImage::FindOrCreate(m_configuration.m_weatherMap);
-                        m_cloudscapeFeatureProcessor->UpdateShaderConstantData(m_configuration.m_shaderConstantData);
-                    }
-                };
-                AZ::TickBus::QueueFunction(AZStd::move(updateTexture));
-            } 
-            //else if (m_shaderAsset.GetId() == asset.GetId())
-            //{
-            //    AZ_Info(LogName, "The shader asset is ready: %s", asset.GetHint().c_str());
-            //    m_shaderAsset = asset;
-            //    auto enableFeatureProcessor = [this]()
-            //    {
-            //        EnableFeatureProcessor();
-            //    };
-            //    AZ::TickBus::QueueFunction(AZStd::move(enableFeatureProcessor));
-            //}
+                // TickBus handlers disconnect synchronously on deactivation; no lambda
+                // can outlive the controller or overwrite a newer asset selection.
+                m_weatherUpdatePending = true;
+            }
         }
 
         ////////////////////////////////////////////////////////////////////////
@@ -424,6 +505,23 @@ namespace VolumetricClouds
             const bool isReload = true;
             OnAssetStateChanged(asset, isReload);
         }
+
+        void CloudscapeComponentController::OnAssetError(AZ::Data::Asset<AZ::Data::AssetData> asset)
+        {
+            if (m_configuration.m_weatherMap.GetId() != asset.GetId())
+            {
+                return;
+            }
+
+            AZ_Error(LogName, false, "Weather map failed to load: %s", asset.GetHint().c_str());
+            m_weatherUpdatePending = false;
+            if (m_configuration.m_shaderConstantData.m_weatherMap)
+            {
+                m_configuration.m_shaderConstantData.m_weatherMap.reset();
+                // A null weather map disables the cloud passes and resets history.
+                SubmitShaderConstantData();
+            }
+        }
         //! Data::AssetBus END
         ////////////////////////////////////////////////////////////////////////
 
@@ -432,11 +530,10 @@ namespace VolumetricClouds
         //! AZ::TransformNotificationBus::Handler
         void CloudscapeComponentController::OnTransformChanged(const AZ::Transform& /*local*/, const AZ::Transform& worldTM)
         {
-            m_configuration.m_shaderConstantData.m_directionTowardsTheSun = -worldTM.GetBasisY();
-            if (m_cloudscapeFeatureProcessor)
-            {
-                m_cloudscapeFeatureProcessor->UpdateShaderConstantData(m_configuration.m_shaderConstantData);
-            }
+            const AZ::Vector3 towardsSun = (-worldTM.GetBasisY()).GetNormalizedSafe();
+            m_configuration.m_shaderConstantData.m_directionTowardsTheSun =
+                towardsSun.IsZero() ? AZ::Vector3::CreateAxisZ() : towardsSun;
+            PushShaderConstantData();
         }
         ////////////////////////////////////////////////////////////////////
 
@@ -444,11 +541,14 @@ namespace VolumetricClouds
         {
             AZ::Transform worldTM = AZ::Transform::CreateIdentity();
             AZ::TransformBus::EventResult(worldTM, m_configuration.m_sunEntity, &AZ::TransformBus::Events::GetWorldTM);
-            m_configuration.m_shaderConstantData.m_directionTowardsTheSun = -worldTM.GetBasisY();
+            const AZ::Vector3 towardsSun = (-worldTM.GetBasisY()).GetNormalizedSafe();
+            m_configuration.m_shaderConstantData.m_directionTowardsTheSun =
+                towardsSun.IsZero() ? AZ::Vector3::CreateAxisZ() : towardsSun;
 
             AZ::Color sunColor = AZ::Color::CreateOne();
             AZ::Render::DirectionalLightRequestBus::EventResult(sunColor, m_configuration.m_sunEntity, &AZ::Render::DirectionalLightRequests::GetColor);
             m_configuration.m_shaderConstantData.m_sunColor = sunColor.GetAsVector3();
+            UpdateEffectiveSunLightIntensity();
         }
 
         void CloudscapeComponentController::NotifySunLightDataChanged()
@@ -462,32 +562,61 @@ namespace VolumetricClouds
             }
 
             m_configuration.m_shaderConstantData.m_sunColor = newColor;
-            if (m_cloudscapeFeatureProcessor)
-            {
-                m_cloudscapeFeatureProcessor->UpdateShaderConstantData(m_configuration.m_shaderConstantData);
-            }
+            PushShaderConstantData();
         }
 
         //! RPI::ViewportContextIdNotificationBus
-        void CloudscapeComponentController::OnViewportSizeChanged([[maybe_unused]] AzFramework::WindowSize size)
+        void CloudscapeComponentController::OnViewportSizeChanged(AzFramework::WindowSize size)
         {
-            // The feature processor owns two image attachments that are used
-            // by the passes it owns. Their sizes must be of the size of the viewport.
-            // Once attachments are defined for a pass they can not be modified (making those changes
-            // is not supported by the APIs at the moment). So we have to reschedule the destruction of this feature processor
-            // and recreate this feature processor which in turns will recreate and add the passes
-            // to the render pipeline.
-            m_scene->DisableFeatureProcessor<CloudscapeFeatureProcessor>();
-            m_cloudscapeFeatureProcessor = nullptr;
-
-            // Recreate the feature processor on the next tick.
-            auto recreateFeatureProcessorFunc = [this]()
+            if (size.m_width && size.m_height)
             {
-                EnableFeatureProcessor();
-                SubmitShaderConstantData();
-            };
-            AZ::TickBus::QueueFunction(AZStd::move(recreateFeatureProcessorFunc));
+                m_resizePending = true;
+            }
+        }
 
+        void CloudscapeComponentController::OnTick(float deltaTime, AZ::ScriptTimePoint)
+        {
+            if (m_resizePending && m_scene)
+            {
+                if (m_cloudscapeFeatureProcessor)
+                {
+                    m_scene->DisableFeatureProcessor<CloudscapeFeatureProcessor>();
+                    m_cloudscapeFeatureProcessor = nullptr;
+                    // Stay pending. Atom removes the queued passes before the next tick recreates them.
+                    return;
+                }
+
+                EnableFeatureProcessor();
+                if (!m_cloudscapeFeatureProcessor)
+                {
+                    return;
+                }
+                m_resizePending = false;
+                SubmitShaderConstantData();
+            }
+            if (m_weatherUpdatePending)
+            {
+                m_weatherUpdatePending = false;
+                if (m_configuration.m_weatherMap.IsReady())
+                {
+                    m_configuration.m_shaderConstantData.m_weatherMap =
+                        AZ::RPI::StreamingImage::FindOrCreate(m_configuration.m_weatherMap);
+                    SubmitShaderConstantData();
+                }
+            }
+
+            if (!m_cloudPaused && deltaTime > 0.0f && m_cloudTimeScale > 0.0f)
+            {
+                const double scaledDelta = static_cast<double>(deltaTime) * static_cast<double>(m_cloudTimeScale);
+                m_cloudSimulationTimeSeconds += scaledDelta;
+
+                const AZ::Vector3 advectionVelocity = GetCloudWindAdvectionKmPerSec(m_configuration.m_shaderConstantData);
+                if (!advectionVelocity.IsZero())
+                {
+                    m_windOffsetKm += advectionVelocity * static_cast<float>(scaledDelta);
+                    PushShaderConstantData();
+                }
+            }
         }
 
         /////////////////////////////////////////////////////////
@@ -655,6 +784,44 @@ namespace VolumetricClouds
         void CloudscapeComponentController::SetCloudTopShiftKm(float topShiftKm)
         {
             m_configuration.m_shaderConstantData.m_cloudTopOffsetKm = topShiftKm;
+            SubmitShaderConstantData();
+        }
+
+        double CloudscapeComponentController::GetCloudSimulationTimeSeconds()
+        {
+            return m_cloudSimulationTimeSeconds;
+        }
+
+        float CloudscapeComponentController::GetCloudTimeScale()
+        {
+            return m_cloudTimeScale;
+        }
+
+        void CloudscapeComponentController::SetCloudTimeScale(float timeScale)
+        {
+            m_cloudTimeScale = AZ::GetMax(timeScale, 0.0f);
+        }
+
+        bool CloudscapeComponentController::IsCloudPaused()
+        {
+            return m_cloudPaused;
+        }
+
+        void CloudscapeComponentController::SetCloudPaused(bool paused)
+        {
+            m_cloudPaused = paused;
+        }
+
+        void CloudscapeComponentController::SetCloudSimulationTimeSeconds(double simulationTimeSeconds)
+        {
+            // Reject negative and non-finite values so a bad snapshot cannot poison the clock.
+            if (!(simulationTimeSeconds >= 0.0))
+            {
+                simulationTimeSeconds = 0.0;
+            }
+            m_cloudSimulationTimeSeconds = simulationTimeSeconds;
+            m_windOffsetKm = GetCloudWindAdvectionKmPerSec(m_configuration.m_shaderConstantData)
+                * static_cast<float>(m_cloudSimulationTimeSeconds);
             SubmitShaderConstantData();
         }
 

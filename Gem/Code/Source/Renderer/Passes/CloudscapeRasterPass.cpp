@@ -25,7 +25,7 @@ namespace VolumetricClouds
     AZ::RPI::Ptr<CloudscapeRasterPass> CloudscapeRasterPass::Create(const AZ::RPI::PassDescriptor& descriptor)
     {
         AZ::RPI::Ptr<CloudscapeRasterPass> pass = aznew CloudscapeRasterPass(descriptor);
-        return AZStd::move(pass);
+        return pass;
     }
     
     CloudscapeRasterPass::CloudscapeRasterPass(const AZ::RPI::PassDescriptor& descriptor)

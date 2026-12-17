@@ -21,14 +21,14 @@
                 },
                 {
                     "Name": "Cloudscape0",
-                    "SlotType": "InputOutput",
+                    "SlotType": "Input",
                     "ScopeAttachmentUsage": "Shader",
                     "ShaderInputName": "m_cloudscapeTexture", //"NoBind", 
                     "ShaderInputArrayIndex": "0"
                 },
                 {
                     "Name": "Cloudscape1",
-                    "SlotType": "InputOutput",
+                    "SlotType": "Input",
                     "ScopeAttachmentUsage": "Shader",
                     "ShaderInputName": "m_cloudscapeTexture", //"NoBind" 
                     "ShaderInputArrayIndex": "1"

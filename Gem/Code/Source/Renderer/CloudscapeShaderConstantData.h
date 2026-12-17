@@ -34,6 +34,12 @@ namespace VolumetricClouds
         bool operator==(const CloudscapeShaderConstantData& rhs) const;
         bool operator!=(const CloudscapeShaderConstantData& rhs) const;
 
+        // Returns true only when a parameter that changes cloud placement/shape
+        // in a discontinuous way changed. Continuous weather/lighting inputs
+        // (coverage, density, wind, top shift, sun/ambient, material rates) must
+        // not invalidate temporal history.
+        bool RequiresHistoryReset(const CloudscapeShaderConstantData& rhs) const;
+
         // Used to scale world position XYZ when sampling
         // the Noise Textures during ray marching.
         float m_uvwScale = 0.25;
@@ -86,6 +92,13 @@ namespace VolumetricClouds
         // Pushes the top of the clouds along the wind direction by this
         // distance. Useful for dramatic/artistic effects.
         float m_cloudTopOffsetKm = 0.0;
+        // Normalized border fraction of the weather map over which coverage and
+        // density fade to zero. Zero disables the fade (seamless tiling maps).
+        float m_weatherMapEdgeFade = 0.0f;
+        // Distance from the camera to the cloud slab inner sphere where clouds
+        // begin and finish fading out. In km.
+        float m_cloudViewDistanceFadeStartKm = 10.24f;
+        float m_cloudViewDistanceFadeEndKm = 30.72f;
         // An RGBA Texture with weather map data. Info per channel:
         // R: Low coverage map.
         // G: High coverage map. Kicks in when @m_globalCloudCoverage > 0.5.
@@ -95,6 +108,10 @@ namespace VolumetricClouds
         // ******************* Weather Data End
         //////////////////////////////////////////////////////////////
 
+
+        // Accumulated wind displacement in km, integrated from paused/time-scaled
+        // simulation delta so cloud motion does not depend on raw scene time.
+        AZ::Vector3 m_windOffsetKm = AZ::Vector3::CreateZero(); // DO NOT REFLECT
 
         // May come from a realtime texture generator (AttachmentImage)
         // or from a file (StreamingImage)

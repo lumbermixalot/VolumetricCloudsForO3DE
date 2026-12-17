@@ -6,6 +6,7 @@
 */
 
 #pragma once
+#include <AzCore/Component/TickBus.h>
 
 #include <Atom/RPI.Public/Buffer/Buffer.h>
 #include <Atom/RPI.Public/PipelineState.h>
@@ -15,16 +16,20 @@
 #include <VolumetricClouds/CloudTextureProviderBus.h>
 #include <Renderer/CloudTexturePresentationData.h>
 
+namespace AZ::RPI
+{
+    class Scene;
+    class Shader;
+}
+
 namespace VolumetricClouds
 {
-    class AZ::RPI::Scene;
-    class AZ::RPI::Shader;
-
     class CloudTextureComputePass;
 
     class CloudTexturesDebugViewerFeatureProcessor final
         : public AZ::RPI::FeatureProcessor
         , private AZ::Data::AssetBus::Handler
+        , private AZ::TickBus::Handler
         , private CloudTextureProviderNotificationBus::MultiHandler
     {
     public:
@@ -71,6 +76,7 @@ namespace VolumetricClouds
         };
 
         void ActivateInternal();
+        void OnTick(float, AZ::ScriptTimePoint) override;
         void ReloadInstancesSrg();
         void ReloadInstanceSrg(const AZ::RHI::Ptr<AZ::RHI::ShaderResourceGroupLayout>& drawSrgLayout, CloudTextureInstance& cloudTextureInstance);
 
