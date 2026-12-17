@@ -121,9 +121,10 @@ void MainCS(uint3 thread_id: SV_DispatchThreadID)
     float4 result = currentSample;
     if (PassSrg::m_historyValid != 0 && PassSrg::GetPreviousPixel(pixelLoc, texDims, previousPixel))
     {
-        // A bounded history weight follows changing weather and moving clouds;
-        // bilinear sampling avoids nearest-neighbour trails during camera motion.
-        result = lerp(currentSample, PassSrg::SampleHistory(1 - currentIndex, previousPixel, texDims), 0.9);
+        // Keep this pixel's reprojected history. Blending in the single fresh
+        // ray-marched pixel from the 4x4 block would cycle every pixel through its
+        // neighbours each frame, leaving a subtle shimmer.
+        result = PassSrg::SampleHistory(1 - currentIndex, previousPixel, texDims);
     }
     PassSrg::m_cloudscapeTexture[currentIndex][pixelLoc] = result;
 }
